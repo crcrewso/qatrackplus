@@ -270,6 +270,9 @@ The exclusions matter. ``contenttypes`` and ``auth.permission`` are rebuilt by
 during a fresh install: loading records fires cache-invalidation signals, and they
 need the cache table to exist.
 
+On PostgreSQL, run ``ANALYZE`` on the database afterwards, as
+:ref:`below <backup_analyze_after_restore>`.
+
 Do **not** run ``loaddata fixtures/defaults/*/*`` first. The export already contains
 those rows, and loading them twice gives you duplicate categories, statuses and unit
 types.
@@ -293,8 +296,17 @@ Linux
 1. **Re-install QATrack+:** Follow the standard Linux installation instructions to rebuild your server. Check out the same version of QATrack+ that you were running when the backup was taken.
 2. **Create the database users first.** A dump records the permissions it granted, and your new server has none of the accounts those grants name, so create them - with the same names - before restoring anything. The installation instructions create the one QATrack+ connects as; if you also made a read-only user for :ref:`SQL Reports <qatrack-config>`, create that one too. **Measured on PostgreSQL 16, restoring a dump from a site with a read-only reports user onto a server that did not have it:** ``pg_restore`` reported the missing role 120 times and restored the data anyway, leaving a database whose permissions are wrong; and with ``--single-transaction``, which is what the Docker ``restore-db`` script uses, the whole restore was rolled back and no tables existed afterwards.
 3. **Restore Database:** Consult your IT department to restore the database from your automated backups using the native database tools (e.g., ``pg_restore`` or ``mysql``).
-4. **Restore Settings and Media:** Copy your backed-up ``local_settings.py`` file to the ``qatrackplus/qatrack/`` directory. Extract your backed-up ``media`` folder into the ``qatrackplus/qatrack/media/`` directory.
-5. **Permissions and Restart:** Restore ownership of the ``media`` folder to the local OS
+4. **PostgreSQL: analyse the restored database.** A dump does not carry the planner's statistics, and tables of under about 50 rows never trigger autovacuum to collect them, so until you do, ordinary pages can take seconds to load:
+
+   .. _backup_analyze_after_restore:
+
+   .. code-block:: bash
+
+       sudo -u postgres psql -d qatrackplus -c 'ANALYZE'
+
+   On PostgreSQL 12 and later, where JIT compilation is on by default, also consider ``ALTER DATABASE qatrackplus SET jit = off;``: on a database of QATrack+'s size, JIT costs far more than it saves.
+5. **Restore Settings and Media:** Copy your backed-up ``local_settings.py`` file to the ``qatrackplus/qatrack/`` directory. Extract your backed-up ``media`` folder into the ``qatrackplus/qatrack/media/`` directory.
+6. **Permissions and Restart:** Restore ownership of the ``media`` folder to the local OS
    user for QATrack+ services, with ``www-data`` as the group so Nginx can read it:
 
    .. code-block:: bash

@@ -901,6 +901,14 @@ same backup, and start it again:
     docker compose run --rm restore-media media_YYYYMMDD_HHMMSS.tar.gz
     docker compose up -d
 
+Then refresh PostgreSQL's planner statistics, which a restore does not bring
+back (see :ref:`Restoring from Backups <backup_analyze_after_restore>`).
+Replace ``POSTGRES_USER`` and ``POSTGRES_DB`` with the values in your ``.env``:
+
+.. code-block:: console
+
+    docker compose exec postgres psql -U POSTGRES_USER -d POSTGRES_DB -c "ANALYZE"
+
 The ``backup`` service can only read the uploaded files, so that the nightly
 backup can never change them. ``restore-media`` is a separate service, set up in
 ``compose.yaml``, that can write to them; it only runs when you ask for it, and
