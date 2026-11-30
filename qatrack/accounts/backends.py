@@ -245,7 +245,7 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
     # Create a User object if not already in the database?
     create_unknown_user = True
 
-    def authenticate(self, request, username=None):
+    def authenticate(self, request, remote_user=None, username=None):
         """
         The username passed is considered trusted.  This
         method simply returns the ``User`` object with the given username,
@@ -253,7 +253,11 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
 
         Returns None if ``create_unknown_user`` is ``False`` and a ``User``
         object with the given username is not found in the database.
+
+        Django's ``RemoteUserMiddleware`` passes ``remote_user``; ``username``
+        is still accepted for callers of its own.
         """
+        username = remote_user or username
         if not username:
             return
         username = self.clean_username(username)

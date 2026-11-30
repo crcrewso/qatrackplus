@@ -263,3 +263,67 @@ class TestWindowsIntegratedAuthentication(TestCase):
         )
         _base, _scope, filterstr, _attrs = directory.connection.searches[0]
         assert filterstr.endswith("=jdoe"), "the directory was searched for the uncleaned name"
+
+
+_MIDDLEWARE = list(django_settings.MIDDLEWARE)
+_MIDDLEWARE.insert(
+    _MIDDLEWARE.index("django.contrib.auth.middleware.AuthenticationMiddleware") + 1,
+    "django.contrib.auth.middleware.RemoteUserMiddleware",
+)
+
+
+@override_settings(
+    AD_NT4_DOMAIN="EXAMPLE",
+    AD_SEARCH_DN="DC=example,DC=com",
+    AD_LDAP_URL="ldap://ad.example.com:389",
+    AD_LDAP_USER="qatrack-service",
+    AD_LDAP_PW="service-account-value",
+    AD_CERT_FILE="",
+    AD_CLEAN_USERNAME=None,
+    AD_CLEAN_USERNAME_STRING="",
+    CLEAN_USERNAME_STRING="",
+    AUTHENTICATION_BACKENDS=["qatrack.accounts.backends.WindowsIntegratedAuthenticationBackend"],
+    MIDDLEWARE=_MIDDLEWARE,
+)
+class TestWindowsIntegratedAuthenticationThroughTheMiddleware(TestCase):
+    """The backend as a site uses it: behind Django's ``RemoteUserMiddleware``.
+
+    The middleware calls ``authenticate(request, remote_user=...)``, and Django
+    silently skips a backend whose signature does not take that keyword.
+    """
+
+    def setUp(self):
+        self.directory = FakeDirectory(
+            [
+                FakeUser("jdoe", "irrelevant", email="jdoe@example.com", surname="Doe", given_name="Jane"),
+                FakeUser("qatrack-service", "service-account-value"),
+            ],
+            settings=django_settings,
+        )
+
+    def test_the_web_servers_user_is_signed_in_with_a_directory_profile(self):
+        with self.directory.patch():
+            response = self.client.get("/", REMOTE_USER="jdoe")
+
+        user = response.wsgi_request.user
+        assert user.is_authenticated and user.username == "jdoe", "the middleware did not sign jdoe in"
+        assert user.email == "jdoe@example.com"
+
+    def test_the_next_request_stays_signed_in_without_a_lookup(self):
+        with self.directory.patch():
+            self.client.get("/", REMOTE_USER="jdoe")
+            lookups = len(self.directory.initialize_calls)
+            response = self.client.get("/", REMOTE_USER="jdoe")
+
+        assert response.wsgi_request.user.username == "jdoe"
+        assert len(self.directory.initialize_calls) == lookups, "a returning user was looked up again"
+
+    def test_a_username_and_password_do_not_reach_the_trusted_backend(self):
+        """The sign-in form's credentials must not be taken on trust."""
+        from django.contrib.auth import authenticate
+
+        with self.directory.patch():
+            user = authenticate(None, username="jdoe", password="anything")
+
+        assert user is None
+        assert not User.objects.filter(username="jdoe").exists()
