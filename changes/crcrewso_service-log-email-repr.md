@@ -1,0 +1,1 @@
+* **Notifications**: A service event notice is sent again for a service log restored with `loaddata` (its change details are stored in an older format); before, the email failed to render and was not sent, with only an error in the log.
