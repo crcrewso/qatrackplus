@@ -931,6 +931,16 @@ The version number follows the format `X.Y.Z` where:
 - 4.1.1: Bug fix release
 - 5.0.0: Upgrade to Django 5.2 LTS
 
+Release Ancestry
+----------------
+
+A site upgrades with ``git pull``, so every release tag of a line has to stay an ancestor of that line's branch, and
+the release a new line upgrades from has to stay reachable too. ``scripts/check_release_ancestry.py`` checks both on
+every pull request and tag. **When a new line's upgrade pages are written,** set ``UPGRADE_FLOORS`` in that script to
+the release they start from (for 4.1, the 4.0.z its pages name); until then the newest release of the line before is
+assumed. A pre-release ``VERSION`` such as ``4.1.0rc1`` is read as 4.1.0 not yet reached, and a release tag on a tree
+that declares one is refused.
+
 Copyright & Licensing
 ---------------------
 
