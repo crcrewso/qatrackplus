@@ -192,7 +192,14 @@ def review_test_list_instance(test_list_instance, test_instances, status_pks, re
     review_user is the user who performed the review
     """
 
-    review_time = timezone.make_aware(timezone.datetime.now(), timezone.get_current_timezone())
+    # Not make_aware(datetime.now(), ...): `datetime.now()` is the machine's
+    # wall clock, and Django only points that at TIME_ZONE where `time.tzset`
+    # exists - not on Windows, by Django's own choice ("breaks Windows"). So on
+    # a Windows site whose machine zone differs from TIME_ZONE that produced a
+    # correct-looking local time labelled with the wrong zone, and a review
+    # stamped hours out. It also silently picked the first of a repeated hour
+    # when the clocks went back.
+    review_time = timezone.now()
 
     initially_requires_reviewed = not test_list_instance.all_reviewed
     test_list_instance.reviewed = review_time
@@ -248,12 +255,16 @@ class TestListInstanceDelete(PermissionRequiredMixin, DeleteView):
     def get_success_url(self):
         return self.request.GET.get("next", reverse("home"))
 
-    def delete(self, request, *args, **kwargs):
-        service_events = ServiceEvent.objects.filter(returntoserviceqa__test_list_instance_id=kwargs['pk'])
-        delete = super().delete(request, *args, **kwargs)
+    # form_valid, not delete(): since Django 4.0 a POST to a DeleteView never calls delete().
+    # The events are listed first, because deleting the instance nulls the link they are found by.
+    # One transaction, so a failed log entry does not leave the instance deleted anyway.
+    @atomic
+    def form_valid(self, form):
+        service_events = list(ServiceEvent.objects.filter(returntoserviceqa__test_list_instance=self.object).distinct())
+        response = super().form_valid(form)
         for se in service_events:
-            ServiceLog.objects.log_rtsqa_changes(request.user, se)
-        return delete
+            ServiceLog.objects.log_rtsqa_changes(self.request.user, se)
+        return response
 
 
 class UTCReview(PermissionRequiredMixin, UTCList):
