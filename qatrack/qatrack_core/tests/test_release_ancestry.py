@@ -14,6 +14,7 @@ from scripts.check_release_ancestry import (
     UPGRADE_FLOORS,
     declared_version,
     excepted,
+    is_pre_release,
     main,
     previous_line_tag,
     tags_to_check,
@@ -56,13 +57,32 @@ def test_a_fourth_part_is_a_build_of_its_release(version, release):
 @pytest.mark.parametrize('settings_text', [
     'DEBUG = True\n',                 # no VERSION at all
     'VERSION = "4.0"\n',              # two parts
-    'VERSION = "4.1.0rc1"\n',         # not three numbers
     'VERSION = "4.0.2.x"\n',          # a fourth part that is not a number
 ])
 def test_an_unreadable_version_fails_rather_than_passing(settings_text):
     """A check that cannot read the version has nothing to compare against."""
     with pytest.raises(RuntimeError):
         declared_version(settings_text)
+
+
+@pytest.mark.parametrize('version, release', [
+    ('4.1.0rc1', (4, 1, 0)),
+    ('3.1.0RC5', (3, 1, 0)),
+    ('3.2.alpha', (3, 2, 0)),
+    ('4.1.0-beta.2', (4, 1, 0)),
+])
+def test_a_pre_release_is_read_as_the_release_it_comes_before(version, release):
+    """develop has declared `3.1.0RC1`-`RC5` and `3.2.alpha`; refusing them failed every pull request."""
+    assert declared_version('VERSION = "%s"\n' % version) == release
+    assert is_pre_release(version)
+
+
+def test_a_release_is_not_a_pre_release():
+    assert not is_pre_release('4.0.2') and not is_pre_release('3.1.1.3')
+
+
+def test_a_pre_release_has_not_reached_its_own_release():
+    assert tags_to_check(REAL_TAGS, (4, 0, 2), reached=False) == ['v4.0.0', 'v4.0.1']
 
 
 def test_the_line_is_every_earlier_release_of_the_same_line():
@@ -249,3 +269,45 @@ def test_a_failure_to_read_is_one_line_not_a_traceback(repo, capsys, argv, setti
     assert main(argv, root=repo) == 1
     out = capsys.readouterr().out
     assert out.startswith('FAIL: ') and expected in out
+
+
+def test_a_pre_release_does_not_need_its_release_reachable(repo, capsys):
+    """A tree declaring 4.0.1rc1 has not reached 4.0.1, wherever that tag sits."""
+    run_git(repo, 'switch', '-q', '-c', 'side')
+    commit_version(repo, '4.0.1')
+    run_git(repo, 'tag', 'v4.0.1')
+    run_git(repo, 'switch', '-q', 'releases/4.0')
+    commit_version(repo, '4.0.1rc1')
+    assert main([], root=repo) == 0
+    out = capsys.readouterr().out
+    assert '4.0.1rc1 (before release 4.0.1)' in out
+    assert 'v4.0.1' not in out.split('OK:')[0]
+
+
+def test_a_release_tag_on_a_pre_release_tree_fails(repo, capsys):
+    commit_version(repo, '4.0.1rc1')
+    run_git(repo, 'tag', 'v4.0.1')
+    assert main(['releases/4.0', '--version-from', 'v4.0.1', '--tag', 'v4.0.1'], root=repo) == 1
+    assert 'declares a pre-release, VERSION 4.0.1rc1' in capsys.readouterr().out
+
+
+def test_a_shallow_clone_fails_rather_than_passing_by_accident(repo, tmp_path_factory, capsys):
+    commit_version(repo, '4.0.1')
+    run_git(repo, 'tag', 'v4.0.1')
+    clone = tmp_path_factory.mktemp('shallow') / 'clone'
+    subprocess.run(('git', 'clone', '-q', '--depth', '1', '--no-single-branch', repo.as_uri(), str(clone)),
+                   check=True, capture_output=True)
+    subprocess.run(('git', 'fetch', '-q', '--tags', '--depth', '1'), cwd=str(clone), check=True, capture_output=True)
+    assert main([], root=clone) == 1
+    assert 'this clone is shallow' in capsys.readouterr().out
+
+
+def test_the_repair_names_git_cherry_first(repo, capsys):
+    """`-s ours` keeps none of the tag's own changes, so the hint says how to see them."""
+    run_git(repo, 'switch', '-q', '-c', 'side')
+    commit_version(repo, '4.0.1')
+    run_git(repo, 'tag', 'v4.0.1')
+    run_git(repo, 'switch', '-q', 'releases/4.0')
+    commit_version(repo, '4.0.2')
+    assert main([], root=repo) == 1
+    assert 'git cherry -v HEAD v4.0.1' in capsys.readouterr().out
