@@ -9,7 +9,7 @@ import pytest
 ldap = pytest.importorskip("ldap")
 
 from django.conf import settings as django_settings  # noqa: E402
-from django.contrib.auth.models import User  # noqa: E402
+from django.contrib.auth.models import Group, User  # noqa: E402
 from django.test import TestCase  # noqa: E402
 from django.test.utils import override_settings  # noqa: E402
 
@@ -17,6 +17,7 @@ from qatrack.accounts import backends  # noqa: E402
 from qatrack.accounts.backends import (  # noqa: E402
     ActiveDirectoryGroupMembershipSSLBackend as ADBackend,
 )
+from qatrack.accounts.models import ActiveDirectoryGroupMap, DefaultGroup  # noqa: E402
 from qatrack.accounts.tests.ldap_fake import FakeDirectory, FakeUser  # noqa: E402
 
 
@@ -193,15 +194,59 @@ class TestWindowsIntegratedAuthentication(TestCase):
 
     # --- an existing account does not touch the directory -------------------
 
-    def test_an_existing_account_is_returned_without_a_directory_lookup(self):
-        """`configure_user` runs only on creation, so a returning user is cheap."""
-        User.objects.create(username="jdoe")
+    def test_a_returning_user_is_looked_up_once_and_updated(self):
+        """Each sign-in refreshes name, email and groups, as the Active Directory backend does (one lookup)."""
+        User.objects.create(username="jdoe", email="old@example.com")
         user, directory = self.attempt("jdoe")
 
         assert user is not None and user.username == "jdoe"
-        assert directory.initialize_calls == [], (
-            "the directory was consulted for a user who already existed"
-        )
+        assert len(directory.initialize_calls) == 1, "a returning user should be looked up once"
+        assert user.email == "jdoe@example.com" and user.first_name == "Jane"
+
+    def test_an_empty_directory_attribute_keeps_what_a_returning_user_has(self):
+        User.objects.create(username="bare", email="kept@example.com", first_name="Kept")
+        user, _ = self.attempt("bare", users=[FakeUser("bare", "x"), self.service])
+
+        assert user.email == "kept@example.com" and user.first_name == "Kept"
+
+    def test_a_failed_lookup_still_signs_a_returning_user_in_unchanged(self):
+        returning = User.objects.create(username="jdoe", email="old@example.com")
+        returning.groups.add(Group.objects.create(name="Already"))
+        user, _ = self.attempt("jdoe", server_down=True)
+
+        assert user is not None, "a returning user was refused because the directory was down"
+        assert user.email == "old@example.com"
+        assert [g.name for g in user.groups.all()] == ["Already"]
+
+    # --- groups (crane's W3 probe on c#47, 2026-12-09: Windows sign-in gave no groups at all) ---
+
+    def test_a_new_user_gets_default_mapped_and_same_named_groups(self):
+        default = Group.objects.create(name="Everyone")
+        DefaultGroup.objects.create(group=default)
+        mapped = Group.objects.create(name="Physicists")
+        ActiveDirectoryGroupMap.objects.create(ad_group="Physics").groups.add(mapped)
+        same_named = Group.objects.create(name="Physics")
+
+        user, _ = self.attempt("jdoe")
+
+        assert set(user.groups.all()) == {default, mapped, same_named}
+
+    def test_mirror_groups_creates_a_group_per_directory_group(self):
+        with override_settings(AD_MIRROR_GROUPS=True):
+            user, _ = self.attempt("jdoe")
+
+        assert "Physics" in {g.name for g in user.groups.all()}
+
+    def test_a_returning_user_gains_new_groups_and_keeps_the_ones_they_have(self):
+        returning = User.objects.create(username="jdoe")
+        kept = Group.objects.create(name="Set by hand")
+        returning.groups.add(kept)
+        mapped = Group.objects.create(name="Physicists")
+        ActiveDirectoryGroupMap.objects.create(ad_group="Physics").groups.add(mapped)
+
+        user, _ = self.attempt("jdoe")
+
+        assert set(user.groups.all()) == {kept, mapped}
 
     # --- what happens when the lookup fails, asserted as found --------------
 
@@ -226,14 +271,16 @@ class TestWindowsIntegratedAuthentication(TestCase):
             "the row get_or_create committed is gone - this test's premise has changed"
         )
 
-    def test_the_second_attempt_succeeds_with_an_empty_profile(self):
-        """The other half of the behaviour above."""
+    def test_the_second_attempt_succeeds_and_fills_the_profile_once_the_directory_answers(self):
+        """The other half of the behaviour above: refused once, then signed in, then updated."""
         self.attempt("jdoe", server_down=True)
-        user, directory = self.attempt("jdoe", server_down=True)
+        user, _ = self.attempt("jdoe", server_down=True)
 
         assert user is not None, "the account created by the refused attempt is unusable"
         assert user.email == "" and user.first_name == "" and user.last_name == ""
-        assert directory.initialize_calls == [], "it looked the user up again"
+
+        user, _ = self.attempt("jdoe")
+        assert user.email == "jdoe@example.com", "a returning user's empty profile was not filled"
 
     def test_a_missing_service_account_is_the_same_shape(self):
         """A wrong AD_LDAP_USER or AD_LDAP_PW fails the bind, not the search."""
@@ -308,6 +355,14 @@ class TestWindowsIntegratedAuthenticationThroughTheMiddleware(TestCase):
         user = response.wsgi_request.user
         assert user.is_authenticated and user.username == "jdoe", "the middleware did not sign jdoe in"
         assert user.email == "jdoe@example.com"
+
+    def test_the_signed_in_user_has_their_groups(self):
+        default = Group.objects.create(name="Everyone")
+        DefaultGroup.objects.create(group=default)
+        with self.directory.patch():
+            response = self.client.get("/", REMOTE_USER="jdoe")
+
+        assert list(response.wsgi_request.user.groups.all()) == [default]
 
     def test_the_next_request_stays_signed_in_without_a_lookup(self):
         with self.directory.patch():
