@@ -1,5 +1,6 @@
 try:
     import ldap
+    import ldap.filter
 except ImportError:
     pass
 
@@ -120,7 +121,7 @@ class ActiveDirectoryGroupMembershipSSLBackend:
         result = con.search_ext_s(
             settings.AD_SEARCH_DN,
             ldap.SCOPE_SUBTREE,
-            "%s=%s" % (settings.AD_LU_ACCOUNT_NAME, username),
+            "%s=%s" % (settings.AD_LU_ACCOUNT_NAME, ldap.filter.escape_filter_chars(username)),
             settings.AD_SEARCH_FIELDS,
         )[0][1]
 
@@ -136,18 +137,7 @@ class ActiveDirectoryGroupMembershipSSLBackend:
             'first_name': first_name,
         }
 
-        memberships = set()
-
-        for member_of in result.get(settings.AD_LU_MEMBER_OF, [""]):
-            if isinstance(member_of, bytes):
-                member_of = member_of.decode()
-            # member of comes in format like CN=TestGroup,CN=Users,DC=foo,DC=example,DC=com
-            for m in member_of.split(","):
-                if "cn=" not in m.lower():
-                    continue
-                memberships.add(m.split("=")[1])
-
-        attrs['member_of'] = memberships
+        attrs['member_of'] = _member_of_names(result.get(settings.AD_LU_MEMBER_OF, [""]))
 
         return attrs
 
@@ -181,36 +171,7 @@ class ActiveDirectoryGroupMembershipSSLBackend:
         user.last_name = user_attrs['last_name'] or user.last_name
         user.first_name = user_attrs['first_name'] or user.first_name
 
-        ad_groups = user_attrs['member_of']
-
-        existing_user_groups = list(user.groups.all())
-
-        default_groups = [dg.group for dg in DefaultGroup.objects.select_related("group")]
-        for qat_group in default_groups:
-            if qat_group not in existing_user_groups:
-                self.logger.debug(f"User added to group '{qat_group.name}'")
-                user.groups.add(qat_group)
-
-        ad_group_map = ActiveDirectoryGroupMap.group_map()
-        for ad_group_name in ad_groups:
-
-            qatrack_groups = ad_group_map.get(ad_group_name, [])
-
-            try:
-                if settings.AD_MIRROR_GROUPS and ad_group_name:
-                    group, _ = Group.objects.get_or_create(name=ad_group_name)
-                    self.logger.debug(f"Created group '{ad_group_name}'")
-                else:
-                    group = Group.objects.get(name=ad_group_name)
-
-                qatrack_groups.append(group)
-            except Group.DoesNotExist:
-                pass
-
-            for qat_group in qatrack_groups:
-                if qat_group not in existing_user_groups:
-                    self.logger.debug(f"User added to group '{qat_group.name}'")
-                    user.groups.add(qat_group)
+        _add_directory_groups(user, user_attrs['member_of'], settings.AD_MIRROR_GROUPS, self.logger)
 
         user.save()
 
@@ -232,12 +193,65 @@ class ActiveDirectoryGroupMembershipSSLBackend:
         return username.replace(settings.CLEAN_USERNAME_STRING, "").replace(settings.AD_CLEAN_USERNAME_STRING, "")
 
 
+def _decoded(value):
+    """python-ldap returns bytes; anything else, `None` included, passes through."""
+    if isinstance(value, bytes):
+        return value.decode('utf-8', errors='replace')
+    return value
+
+
+def _member_of_names(values):
+    """The CN parts of each ``memberOf`` value (``CN=TestGroup,CN=Users,DC=...`` gives TestGroup and Users)."""
+    names = set()
+    for member_of in values:
+        for part in (_decoded(member_of) or "").split(","):
+            if "cn=" in part.lower():
+                names.add(part.split("=")[1])
+    return names
+
+
+def _add_directory_groups(user, ad_group_names, mirror, logger):
+    """Add the default groups, mapped groups and same-named groups (created when ``mirror``). Never removes one."""
+    existing_user_groups = list(user.groups.all())
+
+    default_groups = [dg.group for dg in DefaultGroup.objects.select_related("group")]
+    for qat_group in default_groups:
+        if qat_group not in existing_user_groups:
+            logger.debug(f"User added to group '{qat_group.name}'")
+            user.groups.add(qat_group)
+
+    ad_group_map = ActiveDirectoryGroupMap.group_map()
+    for ad_group_name in ad_group_names:
+
+        qatrack_groups = ad_group_map.get(ad_group_name, [])
+
+        try:
+            if mirror and ad_group_name:
+                group, _ = Group.objects.get_or_create(name=ad_group_name)
+                logger.debug(f"Created group '{ad_group_name}'")
+            else:
+                group = Group.objects.get(name=ad_group_name)
+
+            qatrack_groups.append(group)
+        except Group.DoesNotExist:
+            pass
+
+        for qat_group in qatrack_groups:
+            if qat_group not in existing_user_groups:
+                logger.debug(f"User added to group '{qat_group.name}'")
+                user.groups.add(qat_group)
+
+
 class WindowsIntegratedAuthenticationBackend(ModelBackend):
 
     # Create a User object if not already in the database?
     create_unknown_user = True
 
-    def authenticate(self, request, username=None):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.logger = logging.getLogger('auth.WindowsIntegratedAuthenticationBackend')
+
+    def authenticate(self, request, remote_user=None, username=None):
         """
         The username passed is considered trusted.  This
         method simply returns the ``User`` object with the given username,
@@ -245,7 +259,11 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
 
         Returns None if ``create_unknown_user`` is ``False`` and a ``User``
         object with the given username is not found in the database.
+
+        Django's ``RemoteUserMiddleware`` passes ``remote_user``; ``username``
+        is still accepted for callers of its own.
         """
+        username = remote_user or username
         if not username:
             return
         username = self.clean_username(username)
@@ -256,13 +274,52 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
         if self.create_unknown_user:
             user, created = User.objects.get_or_create(username=username)
             if created:
-                user = self.configure_user(user)
+                return self.configure_user(user)
         else:
             try:
                 user = User.objects.get(username=username)
             except User.DoesNotExist:
-                pass
+                return None
+        self.update_user(user)
         return user
+
+    def lookup(self, username):
+        """The user's directory entry, read with the service account (AD_LDAP_USER). Raises when it can't."""
+        ldap.set_option(ldap.OPT_REFERRALS, 0)  # DO NOT TURN THIS OFF OR SEARCH WON'T WORK!
+        l = ldap.initialize(settings.AD_LDAP_URL)
+        binddn = "%s@%s" % (settings.AD_LDAP_USER, settings.AD_NT4_DOMAIN)
+        l.bind_s(binddn, settings.AD_LDAP_PW)
+        result = l.search_ext_s(
+            settings.AD_SEARCH_DN,
+            ldap.SCOPE_SUBTREE,
+            "%s=%s" % (settings.AD_LU_ACCOUNT_NAME, ldap.filter.escape_filter_chars(username)),
+            settings.AD_SEARCH_FIELDS,
+        )[0][1]
+        l.unbind_s()
+        return result
+
+    def apply_directory_entry(self, user, result, keep_existing):
+        """Name, email and groups from a directory entry, as the Active Directory backend does at each sign-in.
+
+        Values are decoded, or Django saves the text "b'...'". A missing attribute is "" (the columns are NOT NULL);
+        with ``keep_existing`` an empty one leaves what the account already has.
+        """
+        for field, attr in (("email", settings.AD_LU_MAIL), ("last_name", settings.AD_LU_SURNAME),
+                            ("first_name", settings.AD_LU_GIVEN_NAME)):
+            value = _decoded(result.get(attr, [b""])[0]) or ""
+            if value or not keep_existing:
+                setattr(user, field, value)
+        user.save()
+        _add_directory_groups(
+            user, _member_of_names(result.get(settings.AD_LU_MEMBER_OF, [b""])), settings.AD_MIRROR_GROUPS, self.logger,
+        )
+
+    def update_user(self, user):
+        """A returning user: refresh name, email and groups. A failed lookup still signs them in, unchanged."""
+        try:
+            self.apply_directory_entry(user, self.lookup(user.username), keep_existing=True)
+        except Exception:
+            self.logger.exception("Directory lookup failed for %s; signing in without updating" % user.username)
 
     def clean_username(self, username):
         """
@@ -276,44 +333,37 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
         return username.replace(settings.CLEAN_USERNAME_STRING, "").replace(settings.AD_CLEAN_USERNAME_STRING, "")
 
     def configure_user(self, user):
+        """A new user: name, email and groups from the directory, unprivileged, with no local password.
+
+        A failed lookup returns None, refusing this first sign-in (the account row is kept).
         """
-        Configures a user after creation and returns the updated user.
-
-        By default, returns the user unmodified.
-        """
-        try:
-            ldap.set_option(ldap.OPT_REFERRALS, 0)  # DO NOT TURN THIS OFF OR SEARCH WON'T WORK!
-
-            # initialize
-            l = ldap.initialize(settings.AD_LDAP_URL)
-
-            # bind
-            binddn = "%s@%s" % (settings.AD_LDAP_USER, settings.AD_NT4_DOMAIN)
-            l.bind_s(binddn, settings.AD_LDAP_PW)
-
-            # search
-            result = l.search_ext_s(
-                settings.AD_SEARCH_DN,
-                ldap.SCOPE_SUBTREE,
-                "%s=%s" % (settings.AD_LU_ACCOUNT_NAME, user),
-                settings.AD_SEARCH_FIELDS,
-            )[0][1]
-            l.unbind_s()
-
-            # get personal info
-            user.email = result.get(settings.AD_LU_MAIL, [None])[0]
-            user.last_name = result.get(settings.AD_LU_SURNAME, [None])[0]
-            user.first_name = result.get(settings.AD_LU_GIVEN_NAME, [None])[0]
-
-        except Exception:
-            return None
-
         user.is_staff = False
         user.is_superuser = False
         user.set_unusable_password()
-
-        user.save()
+        try:
+            self.apply_directory_entry(user, self.lookup(user.username), keep_existing=False)
+        except Exception:
+            self.logger.exception("Directory lookup failed for new user %s" % user.username)
+            return None
         return user
+
+
+def _adfs_group_names(groups):
+    """A list of AD FS / Entra group names.
+
+    django-auth-adfs passes a list. A claims dict (older callers, and the
+    unit tests) is read for ``GROUPS_CLAIM``. One group sent as a string is
+    one group, not a set of its letters.
+    """
+    from django_auth_adfs.config import settings as adfs_settings
+
+    if isinstance(groups, dict):
+        groups = groups.get(adfs_settings.GROUPS_CLAIM, [])
+    if groups is None:
+        return []
+    if isinstance(groups, str):
+        return [groups]
+    return list(groups)
 
 
 class QATrackAdfsAuthCodeBackend(AdfsAuthCodeBackend):
@@ -335,7 +385,12 @@ class QATrackAdfsAuthCodeBackend(AdfsAuthCodeBackend):
 
         qualified_groups = ActiveDirectoryGroupMap.qualified_ad_group_names()
         if qualified_groups and adfs_settings.GROUPS_CLAIM:
-            if len(set(qualified_groups) & set(claims[adfs_settings.GROUPS_CLAIM])) == 0:
+            # The groups the library worked out just before calling us (see
+            # process_user_groups), else the token's own claim.
+            claim_groups = self.__dict__.pop('_claim_groups', None)
+            if claim_groups is None:
+                claim_groups = _adfs_group_names(claims)
+            if len(set(qualified_groups) & set(claim_groups)) == 0:
                 logger.info(
                     "successfully authenticated: %s but they don't belong to a qualifying group (%s)" %
                     (username, ', '.join(qualified_groups))
@@ -358,7 +413,18 @@ class QATrackAdfsAuthCodeBackend(AdfsAuthCodeBackend):
             return settings.ACCOUNTS_CLEAN_USERNAME(username)
         return username.replace(settings.CLEAN_USERNAME_STRING, "")
 
-    def update_user_groups(self, user, claims):
+    def process_user_groups(self, claims, access_token):
+        """Keep the groups the library worked out, so ``create_user`` can check them.
+
+        django-auth-adfs calls this before ``create_user``. It returns the
+        user's groups as a list, taken from the token, or from Microsoft Graph
+        when Entra ID leaves them out of a token (a user in many groups).
+        """
+        groups = super().process_user_groups(claims, access_token)
+        self._claim_groups = groups
+        return groups
+
+    def update_user_groups(self, user, claim_groups):
         """
         AdfsAuthCodeBackend syncs Django groups and AD FS groups by default.
         That is to say it will remove a user from a group if the group is not
@@ -370,7 +436,9 @@ class QATrackAdfsAuthCodeBackend(AdfsAuthCodeBackend):
 
         Args:
             user (django.contrib.auth.models.User): User model instance
-            claims (dict): Claims from the access token
+            claim_groups (list): The user's group names, as django-auth-adfs
+                passes them. A claims dict is also accepted, and read for
+                ``GROUPS_CLAIM``.
         """
 
         from django_auth_adfs.backend import logger
@@ -378,19 +446,7 @@ class QATrackAdfsAuthCodeBackend(AdfsAuthCodeBackend):
 
         if adfs_settings.GROUPS_CLAIM:
 
-            if adfs_settings.GROUPS_CLAIM in claims:
-                claim_groups = claims[adfs_settings.GROUPS_CLAIM]
-                if not isinstance(claim_groups, list):
-                    claim_groups = [
-                        claim_groups,
-                    ]
-            else:
-                logger.debug(
-                    f"The configured groups claim '{adfs_settings.GROUPS_CLAIM}' was not found in the access token",
-                )
-                claim_groups = []
-
-            claim_groups += [""]
+            claim_groups = _adfs_group_names(claim_groups) + [""]
 
             existing_user_groups = list(user.groups.all())
 
