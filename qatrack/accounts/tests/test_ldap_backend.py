@@ -248,6 +248,46 @@ class TestWindowsIntegratedAuthentication(TestCase):
 
         assert set(user.groups.all()) == {kept, mapped}
 
+    # --- qualifying groups, an option for admins (WIA_ENFORCE_QUALIFYING_GROUPS, c#47) ---
+
+    def qualifying(self, ad_group):
+        ActiveDirectoryGroupMap.objects.create(ad_group=ad_group, account_qualifier=True)
+
+    def test_qualifying_groups_are_ignored_by_default(self):
+        self.qualifying("Therapy")
+        user, _ = self.attempt("jdoe")
+        assert user is not None, "qualifying groups refused a Windows user with the option off"
+
+    @override_settings(WIA_ENFORCE_QUALIFYING_GROUPS=True)
+    def test_enforced_a_new_user_outside_the_qualifying_groups_is_refused(self):
+        self.qualifying("Therapy")
+        user, _ = self.attempt("jdoe")
+        assert user is None, "a user in no qualifying group was signed in"
+
+    @override_settings(WIA_ENFORCE_QUALIFYING_GROUPS=True)
+    def test_enforced_a_returning_user_outside_the_qualifying_groups_is_refused(self):
+        User.objects.create(username="jdoe")
+        self.qualifying("Therapy")
+        user, _ = self.attempt("jdoe")
+        assert user is None, "a returning user in no qualifying group was signed in"
+
+    @override_settings(WIA_ENFORCE_QUALIFYING_GROUPS=True)
+    def test_enforced_a_member_of_a_qualifying_group_signs_in(self):
+        self.qualifying("Physics")
+        user, _ = self.attempt("jdoe")
+        assert user is not None and user.email == "jdoe@example.com"
+
+    @override_settings(WIA_ENFORCE_QUALIFYING_GROUPS=True)
+    def test_enforced_with_no_qualifying_groups_everyone_signs_in(self):
+        user, _ = self.attempt("jdoe")
+        assert user is not None
+
+    @override_settings(WIA_ENFORCE_QUALIFYING_GROUPS=True)
+    def test_enforced_a_failed_lookup_refuses_a_returning_user(self):
+        User.objects.create(username="jdoe")
+        user, _ = self.attempt("jdoe", server_down=True)
+        assert user is None, "membership could not be checked, yet the user was signed in"
+
     # --- what happens when the lookup fails, asserted as found --------------
 
     def test_a_failed_lookup_refuses_the_first_sign_in_but_leaves_the_account(self):

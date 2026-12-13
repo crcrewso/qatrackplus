@@ -87,6 +87,12 @@ order to be permitted to log into QATrack+.
 
    Active Directory Qualifying Groups
 
+Windows Integrated Authentication does not check qualifying groups unless you
+set ``WIA_ENFORCE_QUALIFYING_GROUPS = True`` in `local_settings.py` (on Docker,
+``WIA_ENFORCE_QUALIFYING_GROUPS=true`` in `.env`). With it set, a user in none
+of the qualifying groups is refused, and so is anyone signing in while the
+directory can't be reached.
+
 .. _auth_users:
 
 Users

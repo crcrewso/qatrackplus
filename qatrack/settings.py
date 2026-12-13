@@ -451,6 +451,10 @@ AD_SEARCH_FIELDS = [AD_LU_MAIL, AD_LU_SURNAME, AD_LU_GIVEN_NAME, AD_LU_ACCOUNT_N
 # same name as the AD group if it doesn't exist.
 AD_MIRROR_GROUPS = False
 
+# If True, Windows Integrated Authentication refuses users who are in none of the
+# Account Qualifying Groups, as Active Directory sign-in does. See docs/admin/qa/auth.rst.
+WIA_ENFORCE_QUALIFYING_GROUPS = False
+
 AD_CERT_FILE = ''  # AD_CERT_FILE = '/path/to/your/cert.txt'
 
 CLEAN_USERNAME_STRING = AD_CLEAN_USERNAME_STRING = ''

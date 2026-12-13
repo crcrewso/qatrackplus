@@ -276,6 +276,7 @@ def apply(g, environ=os.environ):
         env.override(g, name)
     env.override(g, 'AD_LDAP_PORT', int)
     env.override(g, 'AD_MIRROR_GROUPS', parse_bool)
+    env.override(g, 'WIA_ENFORCE_QUALIFYING_GROUPS', parse_bool)
     ldap_protocol = env.get('AD_LDAP_PROTOCOL', default='ldap')
     if ldap_protocol not in ('ldap', 'ldaps'):
         raise ImproperlyConfigured("AD_LDAP_PROTOCOL must be 'ldap' or 'ldaps'.")

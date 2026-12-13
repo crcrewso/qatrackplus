@@ -280,8 +280,7 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
                 user = User.objects.get(username=username)
             except User.DoesNotExist:
                 return None
-        self.update_user(user)
-        return user
+        return self.update_user(user)
 
     def lookup(self, username):
         """The user's directory entry, read with the service account (AD_LDAP_USER). Raises when it can't."""
@@ -297,6 +296,21 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
         )[0][1]
         l.unbind_s()
         return result
+
+    def qualifies(self, username, result):
+        """False when WIA_ENFORCE_QUALIFYING_GROUPS is on, qualifying groups exist, and the entry is in none of them."""
+        if not getattr(settings, "WIA_ENFORCE_QUALIFYING_GROUPS", False):
+            return True
+        qualified_groups = ActiveDirectoryGroupMap.qualified_ad_group_names()
+        if not qualified_groups:
+            return True
+        member_of = _member_of_names(result.get(settings.AD_LU_MEMBER_OF, [b""]))
+        if set(qualified_groups) & member_of:
+            return True
+        self.logger.warning(
+            "Windows sign-in refused for %s: not in a qualifying group (%s)" % (username, ", ".join(qualified_groups))
+        )
+        return False
 
     def apply_directory_entry(self, user, result, keep_existing):
         """Name, email and groups from a directory entry, as the Active Directory backend does at each sign-in.
@@ -315,11 +329,22 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
         )
 
     def update_user(self, user):
-        """A returning user: refresh name, email and groups. A failed lookup still signs them in, unchanged."""
+        """A returning user: refresh name, email and groups, and return the user, or None if refused.
+
+        A failed lookup still signs them in, unchanged, unless WIA_ENFORCE_QUALIFYING_GROUPS is on.
+        """
         try:
-            self.apply_directory_entry(user, self.lookup(user.username), keep_existing=True)
+            result = self.lookup(user.username)
         except Exception:
+            if getattr(settings, "WIA_ENFORCE_QUALIFYING_GROUPS", False):
+                self.logger.exception("Directory lookup failed for %s; refused (qualifying groups enforced)" % user.username)
+                return None
             self.logger.exception("Directory lookup failed for %s; signing in without updating" % user.username)
+            return user
+        if not self.qualifies(user.username, result):
+            return None
+        self.apply_directory_entry(user, result, keep_existing=True)
+        return user
 
     def clean_username(self, username):
         """
@@ -341,10 +366,13 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
         user.is_superuser = False
         user.set_unusable_password()
         try:
-            self.apply_directory_entry(user, self.lookup(user.username), keep_existing=False)
+            result = self.lookup(user.username)
         except Exception:
             self.logger.exception("Directory lookup failed for new user %s" % user.username)
             return None
+        if not self.qualifies(user.username, result):
+            return None
+        self.apply_directory_entry(user, result, keep_existing=False)
         return user
 
 
