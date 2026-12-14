@@ -1,0 +1,1 @@
+* **Reports**: Only a saved report's owner can open its schedule form. Before, any signed-in user could load the schedule of another user's report, its email recipients included, by requesting its id.
