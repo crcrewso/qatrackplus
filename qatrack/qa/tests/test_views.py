@@ -4,6 +4,7 @@ import glob
 import json
 import os
 import random
+from unittest import mock
 
 import django.forms
 from django.conf import settings
@@ -27,6 +28,8 @@ from qatrack.attachments.models import Attachment
 from qatrack.qa import models, trees, views
 from qatrack.qa.views import forms
 from qatrack.qatrack_core.dates import format_as_date
+from qatrack.service_log import models as sl_models
+from qatrack.service_log.tests import utils as sl_utils
 
 from . import utils
 
@@ -2007,9 +2010,6 @@ class TestDeleteTestListInstanceView(TestCase):
         self.client.force_login(self.user)
 
     def test_deleting_an_instance_logs_the_return_to_service_change(self):
-        from qatrack.service_log import models as sl_models
-        from qatrack.service_log.tests import utils as sl_utils
-
         rtsqa = sl_utils.create_return_to_service_qa(add_test_list_instance=True)
         tli = rtsqa.test_list_instance
 
@@ -2022,9 +2022,6 @@ class TestDeleteTestListInstanceView(TestCase):
         assert [log.extra_info for log in logs] == [expected]
 
     def test_an_event_referring_to_the_instance_twice_is_logged_once(self):
-        from qatrack.service_log import models as sl_models
-        from qatrack.service_log.tests import utils as sl_utils
-
         first = sl_utils.create_return_to_service_qa(add_test_list_instance=True)
         sl_utils.create_return_to_service_qa(service_event=first.service_event, add_test_list_instance=first.test_list_instance)
 
@@ -2034,11 +2031,6 @@ class TestDeleteTestListInstanceView(TestCase):
         assert logs.count() == 1
 
     def test_a_failed_log_entry_leaves_the_instance_in_place(self):
-        from unittest import mock
-
-        from qatrack.service_log import models as sl_models
-        from qatrack.service_log.tests import utils as sl_utils
-
         rtsqa = sl_utils.create_return_to_service_qa(add_test_list_instance=True)
         tli = rtsqa.test_list_instance
         url = reverse("delete_test_list_instance", kwargs={"pk": tli.pk})
