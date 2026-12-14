@@ -1620,6 +1620,7 @@ General AD Settings
 
     AD_SEARCH_DN = ""  # eg "dc=ottawahospital,dc=on,dc=ca"
     AD_NT4_DOMAIN = ""  # Network domain that AD server is part of
+    AD_LDAP_TIMEOUT = 10  # seconds Windows sign-in waits for the directory to connect and answer
 
     AD_CERT_FILE = '/path/to/your/cert.txt'
 

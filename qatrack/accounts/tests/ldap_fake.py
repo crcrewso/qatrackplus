@@ -31,11 +31,8 @@ def member_of(*group_names, container="Users", domain_dn=DEFAULT_DOMAIN_DN):
 
         CN=Physics,CN=Users,DC=example,DC=com
 
-    Worth knowing while reading the tests: ``get_user_attrs()`` takes *every*
-    ``CN=`` component of each DN as a group name, so the ``container`` above
-    ends up in the user's memberships alongside the real groups. That is the
-    backend's behaviour, not an artefact of this helper, and the tests say so
-    where it matters.
+    The backends take only each DN's first ``CN=`` as the group name, so the
+    ``container`` above is not a group.
     """
     return [
         ("CN=%s,CN=%s,%s" % (name, container, domain_dn)).encode()

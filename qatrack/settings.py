@@ -431,6 +431,7 @@ AD_LDAP_PORT = 389
 AD_LDAP_URL = 'ldap://%s:%s' % (AD_DNS_NAME, AD_LDAP_PORT)
 AD_LDAP_USER = ''  # only used for WindowsIntegratedAuthenticationBackend
 AD_LDAP_PW = ''  # only used for WindowsIntegratedAuthenticationBackend
+AD_LDAP_TIMEOUT = 10  # seconds Windows sign-in waits for the directory to connect and answer
 
 AD_LU_ACCOUNT_NAME = "sAMAccountName"
 AD_LU_MAIL = "mail"

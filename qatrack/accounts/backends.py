@@ -1,5 +1,6 @@
 try:
     import ldap
+    import ldap.dn
     import ldap.filter
 except ImportError:
     pass
@@ -201,12 +202,14 @@ def _decoded(value):
 
 
 def _member_of_names(values):
-    """The CN parts of each ``memberOf`` value (``CN=TestGroup,CN=Users,DC=...`` gives TestGroup and Users)."""
+    """Each ``memberOf`` group's own name: ``CN=TestGroup,CN=Users,DC=...`` gives TestGroup, not its container."""
     names = set()
     for member_of in values:
-        for part in (_decoded(member_of) or "").split(","):
-            if "cn=" in part.lower():
-                names.add(part.split("=")[1])
+        try:
+            first_rdn = ldap.dn.str2dn(_decoded(member_of) or "")[0]
+        except (ldap.DECODING_ERROR, IndexError):
+            continue
+        names.update(value for attr, value, _flags in first_rdn if attr.lower() == "cn" and value)
     return names
 
 
@@ -274,7 +277,11 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
         if self.create_unknown_user:
             user, created = User.objects.get_or_create(username=username)
             if created:
-                return self.configure_user(user)
+                configured = self.configure_user(user)
+                if configured is None:
+                    # Leave no account behind, or the next request would sign it in as a returning user.
+                    user.delete()
+                return configured
         else:
             try:
                 user = User.objects.get(username=username)
@@ -288,17 +295,27 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
     def lookup(self, username):
         """The user's directory entry, read with the service account (AD_LDAP_USER). Raises when it can't."""
         ldap.set_option(ldap.OPT_REFERRALS, 0)  # DO NOT TURN THIS OFF OR SEARCH WON'T WORK!
+        if settings.AD_CERT_FILE:
+            ldap.set_option(ldap.OPT_X_TLS_CACERTFILE, settings.AD_CERT_FILE)
         l = ldap.initialize(settings.AD_LDAP_URL)
-        binddn = "%s@%s" % (settings.AD_LDAP_USER, settings.AD_NT4_DOMAIN)
-        l.bind_s(binddn, settings.AD_LDAP_PW)
-        result = l.search_ext_s(
-            settings.AD_SEARCH_DN,
-            ldap.SCOPE_SUBTREE,
-            "%s=%s" % (settings.AD_LU_ACCOUNT_NAME, ldap.filter.escape_filter_chars(username)),
-            settings.AD_SEARCH_FIELDS,
-        )[0][1]
-        l.unbind_s()
-        return result
+        try:
+            timeout = getattr(settings, "AD_LDAP_TIMEOUT", 10)
+            l.set_option(ldap.OPT_PROTOCOL_VERSION, 3)
+            l.set_option(ldap.OPT_NETWORK_TIMEOUT, timeout)
+            l.set_option(ldap.OPT_TIMEOUT, timeout)
+            binddn = "%s@%s" % (settings.AD_LDAP_USER, settings.AD_NT4_DOMAIN)
+            l.bind_s(binddn, settings.AD_LDAP_PW)
+            return l.search_ext_s(
+                settings.AD_SEARCH_DN,
+                ldap.SCOPE_SUBTREE,
+                "%s=%s" % (settings.AD_LU_ACCOUNT_NAME, ldap.filter.escape_filter_chars(username)),
+                settings.AD_SEARCH_FIELDS,
+            )[0][1]
+        finally:
+            try:
+                l.unbind_s()
+            except Exception:
+                pass
 
     def qualifies(self, username, result):
         """False when WIA_ENFORCE_QUALIFYING_GROUPS is on, qualifying groups exist, and the entry is in none of them."""
@@ -343,6 +360,8 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
                 self.logger.exception("Directory lookup failed for %s; refused (qualifying groups enforced)" % user.username)
                 return None
             self.logger.exception("Directory lookup failed for %s; signing in without updating" % user.username)
+            # The default groups need no directory, so a returning user still gets them.
+            _add_directory_groups(user, set(), False, self.logger)
             return user
         if not self.qualifies(user.username, result):
             return None

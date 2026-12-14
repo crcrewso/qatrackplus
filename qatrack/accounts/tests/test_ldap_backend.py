@@ -299,37 +299,61 @@ class TestWindowsIntegratedAuthentication(TestCase):
 
     # --- what happens when the lookup fails, asserted as found --------------
 
-    def test_a_failed_lookup_refuses_the_first_sign_in_but_leaves_the_account(self):
-        """Asserted as found, not as it ought to be.
-
-        `configure_user` wraps everything in `except Exception: return None`,
-        and `authenticate` does `user = self.configure_user(user)`. So when the
-        directory cannot be reached the *first* sign-in returns None - the
-        person is refused - even though `get_or_create` has already committed
-        the row.
-
-        The practical shape, which an administrator meets as "it failed once
-        and then worked": refused now, admitted next time, with no name and no
-        email. Changing that is a decision about existing sites; this test is
-        here so the decision is visible rather than discovered.
-        """
+    def test_a_failed_lookup_refuses_the_first_sign_in_and_leaves_no_account(self):
         user, _ = self.attempt("jdoe", server_down=True)
 
         assert user is None, "a failed directory lookup still signed the user in"
-        assert User.objects.filter(username="jdoe").exists(), (
-            "the row get_or_create committed is gone - this test's premise has changed"
-        )
+        assert not User.objects.filter(username="jdoe").exists(), "the refused sign-in left an account behind"
 
-    def test_the_second_attempt_succeeds_and_fills_the_profile_once_the_directory_answers(self):
-        """The other half of the behaviour above: refused once, then signed in, then updated."""
+    def test_a_refused_first_sign_in_stays_refused_until_the_directory_answers(self):
+        """Before c#47's F5 fix the second attempt found the leftover row and signed it in, with no profile or groups."""
         self.attempt("jdoe", server_down=True)
         user, _ = self.attempt("jdoe", server_down=True)
-
-        assert user is not None, "the account created by the refused attempt is unusable"
-        assert user.email == "" and user.first_name == "" and user.last_name == ""
+        assert user is None, "the second attempt signed in an account the directory never confirmed"
 
         user, _ = self.attempt("jdoe")
-        assert user.email == "jdoe@example.com", "a returning user's empty profile was not filled"
+        assert user is not None and user.email == "jdoe@example.com"
+
+    def test_a_failed_lookup_still_gives_a_returning_user_the_default_groups(self):
+        default = Group.objects.create(name="Everyone")
+        DefaultGroup.objects.create(group=default)
+        User.objects.create(username="jdoe")
+
+        user, _ = self.attempt("jdoe", server_down=True)
+
+        assert user is not None, "a returning user was refused with qualifying groups off"
+        assert list(user.groups.all()) == [default]
+
+    # --- the lookup's connection ---------------------------------------------
+
+    def test_the_lookup_has_a_timeout(self):
+        _, directory = self.attempt("jdoe")
+        options = dict(directory.connection.options)
+        assert options.get(ldap.OPT_NETWORK_TIMEOUT) == 10 and options.get(ldap.OPT_TIMEOUT) == 10
+
+    def test_the_timeout_is_a_setting(self):
+        with override_settings(AD_LDAP_TIMEOUT=3):
+            _, directory = self.attempt("jdoe")
+        assert dict(directory.connection.options).get(ldap.OPT_NETWORK_TIMEOUT) == 3
+
+    def test_the_lookup_uses_the_ca_certificate(self):
+        with override_settings(AD_CERT_FILE="/etc/ssl/ad-ca.pem"):
+            _, directory = self.attempt("jdoe")
+        assert (ldap.OPT_X_TLS_CACERTFILE, "/etc/ssl/ad-ca.pem") in directory.module_options
+
+    def test_a_failed_search_still_unbinds(self):
+        """The service account binds, but jdoe isn't in the directory, so the search finds nothing."""
+        user, directory = self.attempt("jdoe", users=[self.service])
+        assert user is None
+        assert directory.connection.unbound, "a failed lookup left the service-account connection open"
+
+    # --- which memberOf names count -------------------------------------------
+
+    def test_a_groups_container_is_not_a_group(self):
+        with override_settings(AD_MIRROR_GROUPS=True):
+            user, _ = self.attempt("jdoe")
+
+        assert {g.name for g in user.groups.all()} == {"Physics"}, "the CN=Users container became a group"
 
     def test_a_missing_service_account_is_the_same_shape(self):
         """A wrong AD_LDAP_USER or AD_LDAP_PW fails the bind, not the search."""
@@ -438,3 +462,16 @@ class TestWindowsIntegratedAuthenticationThroughTheMiddleware(TestCase):
 
         assert user is None
         assert not User.objects.filter(username="jdoe").exists()
+
+
+class TestMemberOfNames:
+
+    def test_only_each_groups_own_name(self):
+        values = [b"CN=Physics,CN=Users,DC=example,DC=com", b"CN=Therapy,OU=Groups,CN=Builtin,DC=example,DC=com"]
+        assert backends._member_of_names(values) == {"Physics", "Therapy"}
+
+    def test_an_escaped_comma_stays_in_the_name(self):
+        assert backends._member_of_names([b"CN=Physics\\, Medical,OU=Groups,DC=example,DC=com"]) == {"Physics, Medical"}
+
+    def test_empty_and_malformed_values_give_nothing(self):
+        assert backends._member_of_names([b"", "", b"not a dn"]) == set()
