@@ -128,6 +128,15 @@ class TestWindowsIntegratedAuthentication(TestCase):
             user = backend.authenticate(None, username=username)
         return user, directory
 
+    def test_a_deactivated_account_is_refused_without_a_lookup(self):
+        User.objects.create(username="jdoe", email="old@example.com", is_active=False)
+
+        user, directory = self.attempt("jdoe")
+
+        assert user is None, "a deactivated account was returned"
+        assert directory.initialize_calls == [], "a deactivated account was looked up"
+        assert User.objects.get(username="jdoe").email == "old@example.com"
+
     # --- the happy path -----------------------------------------------------
 
     def test_a_trusted_username_creates_an_account_with_its_directory_profile(self):
@@ -412,6 +421,13 @@ class TestWindowsIntegratedAuthenticationThroughTheMiddleware(TestCase):
 
         assert response.wsgi_request.user.username == "jdoe"
         assert len(self.directory.initialize_calls) == lookups, "a returning user was looked up again"
+
+    def test_a_deactivated_user_is_not_signed_in(self):
+        User.objects.create(username="jdoe", is_active=False)
+        with self.directory.patch():
+            response = self.client.get("/", REMOTE_USER="jdoe")
+
+        assert not response.wsgi_request.user.is_authenticated, "a deactivated account was signed in"
 
     def test_a_username_and_password_do_not_reach_the_trusted_backend(self):
         """The sign-in form's credentials must not be taken on trust."""

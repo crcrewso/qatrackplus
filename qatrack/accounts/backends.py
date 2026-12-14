@@ -280,6 +280,9 @@ class WindowsIntegratedAuthenticationBackend(ModelBackend):
                 user = User.objects.get(username=username)
             except User.DoesNotExist:
                 return None
+        if not self.user_can_authenticate(user):
+            self.logger.warning("Windows sign-in refused for %s: the account is deactivated" % user.username)
+            return None
         return self.update_user(user)
 
     def lookup(self, username):
