@@ -70,6 +70,28 @@ class ADTestCase(TestCase):
         return user, directory
 
 
+class TestADSessionUser(TestCase):
+    """``get_user`` is what keeps a session signed in on every later request."""
+
+    def test_an_active_user_keeps_their_session(self):
+        user = User.objects.create(username="jdoe")
+        assert backends.ActiveDirectoryGroupMembershipSSLBackend().get_user(user.pk) == user
+
+    def test_a_deactivated_user_loses_their_session(self):
+        user = User.objects.create(username="jdoe", is_active=False)
+        assert backends.ActiveDirectoryGroupMembershipSSLBackend().get_user(user.pk) is None
+
+    @override_settings(AUTHENTICATION_BACKENDS=["qatrack.accounts.backends.ActiveDirectoryGroupMembershipSSLBackend"])
+    def test_deactivating_a_signed_in_user_signs_them_out(self):
+        user = User.objects.create(username="jdoe")
+        self.client.force_login(user, backend="qatrack.accounts.backends.ActiveDirectoryGroupMembershipSSLBackend")
+        User.objects.filter(pk=user.pk).update(is_active=False)
+
+        response = self.client.get("/")
+
+        assert not response.wsgi_request.user.is_authenticated, "a deactivated AD user stayed signed in"
+
+
 class TestSearchFilterEscaping(ADTestCase):
 
     def test_filter_characters_in_the_username_are_escaped_in_the_search(self):

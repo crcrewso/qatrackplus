@@ -1,0 +1,1 @@
+* **Authentication**: Deactivating a user who signs in through Active Directory now ends their existing sessions, as it does for local accounts. Before, someone already signed in stayed signed in until their session expired.

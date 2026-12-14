@@ -178,9 +178,11 @@ class ActiveDirectoryGroupMembershipSSLBackend:
 
     def get_user(self, user_id):
         try:
-            return User.objects.get(pk=user_id)
+            user = User.objects.get(pk=user_id)
         except User.DoesNotExist:
             return None
+        # As ModelBackend does: deactivating an account ends its existing sessions.
+        return user if user.is_active else None
 
     def clean_username(self, username):
         """
