@@ -245,6 +245,9 @@ def delete_report(request):
 def report_schedule_form(request, report_id):
 
     report = get_object_or_404(models.SavedReport, pk=report_id)
+    if request.user != report.created_by:
+        # Only the owner sees the schedule button, and only the owner may set or clear it.
+        return HttpResponseForbidden()
     try:
         schedule = report.schedule
     except models.ReportSchedule.DoesNotExist:

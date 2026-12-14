@@ -452,6 +452,24 @@ class TestReportScheduleForm(TestCase):
         resp = self.client.get(reverse("reports-schedule-form", kwargs={'report_id': 99999}))
         assert resp.status_code == 404
 
+    def test_another_users_report_is_forbidden(self):
+        owner = User.objects.create_user("owner", "o@b.com", "password")
+        sr = models.SavedReport.objects.create(
+            report_type=qc.TestListInstanceSummaryReport.report_type,
+            report_format="pdf",
+            title="private",
+            filters={},
+            created_by=owner,
+            modified_by=owner,
+        )
+        models.ReportSchedule.objects.create(
+            report=sr, time="00:00:00", schedule="RRULE:FREQ=WEEKLY;BYDAY=MO", emails="someone@example.com",
+            created_by=owner, modified_by=owner,
+        )
+        resp = self.client.get(reverse("reports-schedule-form", kwargs={'report_id': sr.pk}))
+        assert resp.status_code == 403
+        assert b"someone@example.com" not in resp.content
+
 
 class TestDeleteSchedule(TestCase):
 
