@@ -634,16 +634,20 @@ attacker reaches first: IIS answers every request before QATrack+ sees it.
   is installed but still waiting for its restart has not protected the server.
   After each restart, run the checks in `Restart the server, and check it came
   back`_.
-* **QATrack+ does not use ASP.NET.** IIS only serves the ``static`` and ``media``
-  folders and passes everything else to the QATrack+ web service. To see whether
-  the ASP.NET feature of IIS is installed:
+* **QATrack+ does not use ASP.NET, and a server set up by this guide does not
+  have it.** IIS only serves the ``static`` and ``media`` folders and passes
+  everything else to the QATrack+ web service. The ASP.NET feature of IIS is not
+  part of the default IIS role, which is all this guide installs (checked on
+  Windows Server 2022 and 2025). It may still be present if the server was built
+  from a template or also hosts something else. To check:
 
   .. code-block:: console
 
       >>  Get-WindowsFeature Web-Asp-Net, Web-Asp-Net45
 
-  If it is, and nothing else on the server needs it, ask your IT department about
-  removing it. Flaws in ASP.NET then no longer apply to this server.
+  If either is installed and nothing else on the server needs it, ask your IT
+  department about removing it. Flaws in ASP.NET then no longer apply to this
+  server.
 * **Keep QATrack+ on your internal network.** It is not designed to be reached
   directly from the internet.
 * **Know what is in the site's folder.** ``qatrack\local_settings.py`` holds the
