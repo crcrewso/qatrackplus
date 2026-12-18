@@ -230,6 +230,19 @@ matched the source, with all 1,179 objects installed.
         -e contenttypes -e auth.permission -e sessions -e admin.logentry -e django_q \
         > qatrack-export.json
 
+**On Windows, run it this way instead:**
+
+.. code-block:: console
+
+    >>  python -X utf8 manage.py dumpdata --indent 1 -e contenttypes -e auth.permission -e sessions -e admin.logentry -e django_q -o qatrack-export.json
+
+``loaddata`` only reads UTF-8, and on Windows neither of the obvious forms writes
+it. ``>`` in Windows PowerShell writes UTF-16, and ``-o`` alone writes the
+system's own encoding, which fails on restore at the first character outside
+plain ASCII - a degree sign in a test name is enough. ``-X utf8`` makes Python
+write UTF-8. **Check the export restores** before you rely on it: see
+:ref:`backup_verify_restore`.
+
 The exclusions matter. ``contenttypes`` and ``auth.permission`` are rebuilt by
 ``migrate`` and clash on import if they are in the file; ``sessions``,
 ``admin.logentry`` and ``django_q`` are transient and only make the file larger.
