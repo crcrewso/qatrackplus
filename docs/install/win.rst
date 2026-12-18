@@ -620,6 +620,47 @@ What you are looking for:
 Then open the site in a browser and sign in. A service that is running is not
 the same thing as a site that answers.
 
+.. _win_keep_patched:
+
+Keep Windows and IIS patched
+----------------------------
+
+**The server under QATrack+ is yours to keep up to date.** A QATrack+ release
+cannot fix a flaw in Windows, IIS or the .NET Framework, and those are what an
+attacker reaches first: IIS answers every request before QATrack+ sees it.
+
+* **Install Windows updates every month, including the .NET Framework ones, and
+  restart.** Agree with your IT department who does this and when. An update that
+  is installed but still waiting for its restart has not protected the server.
+  After each restart, run the checks in `Restart the server, and check it came
+  back`_.
+* **QATrack+ does not use ASP.NET.** IIS only serves the ``static`` and ``media``
+  folders and passes everything else to the QATrack+ web service. To see whether
+  the ASP.NET feature of IIS is installed:
+
+  .. code-block:: console
+
+      >>  Get-WindowsFeature Web-Asp-Net, Web-Asp-Net45
+
+  If it is, and nothing else on the server needs it, ask your IT department about
+  removing it. Flaws in ASP.NET then no longer apply to this server.
+* **Keep QATrack+ on your internal network.** It is not designed to be reached
+  directly from the internet.
+* **Know what is in the site's folder.** ``qatrack\local_settings.py`` holds the
+  database password, ``SECRET_KEY`` and, if you use it, the Active Directory
+  password. If the server is ever thought to be compromised, change all three,
+  then restart the QATrack+ web service and the Django Q task.
+* **Use a version of Windows Server that still gets security updates.** Nothing
+  on this page can make up for one that does not.
+
+.. note::
+
+    In December 2026 Microsoft fixed three flaws in IIS and ASP.NET that were
+    being used in attacks: CVE-2026-142748 ("NemesIIS"), CVE-2026-105519 and
+    CVE-2026-145705 ("IIS2Bleed"). QATrack+ itself was not affected and needed
+    no change, but every Windows server running it needed that month's .NET
+    Framework and Windows updates, and a restart.
+
 What Next
 ---------
 

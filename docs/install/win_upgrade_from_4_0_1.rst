@@ -29,6 +29,12 @@ patches is in the next section.
     Server deployment, and the unique constraints the 4.0 upgrade dropped are restored
     here. Read the SQL Server note below before you start.
 
+.. note::
+
+    An upgrade is also a good moment to install any outstanding Windows updates,
+    since the server is being restarted anyway. See :ref:`Keep Windows and IIS
+    patched <win_keep_patched>`.
+
 .. include:: _upgrade_4_0_1_before.rst
 
 Running the upgrade

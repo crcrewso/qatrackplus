@@ -12,6 +12,15 @@ configuring tests and test lists, modifying references & tolerances or managing
 users and user permissions.  Typically this would be limited to a small group
 of users within the clinic.
 
+.. note::
+
+    **Looking after the server is a separate job.** This guide covers configuring
+    QATrack+ itself. Keeping the operating system, web server and database up to
+    date is covered in the installation guide for your platform (for Windows, see
+    :ref:`Keep Windows and IIS patched <win_keep_patched>`), and backups in
+    :ref:`backup of your QATrack+ installation <qatrack_backup>`. To report a
+    security problem in QATrack+, see ``SECURITY.md`` in the project's repository.
+
 
 .. _access_admin_site:
 
