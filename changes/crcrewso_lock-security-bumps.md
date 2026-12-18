@@ -1,0 +1,1 @@
+* **Security**: Updated locked dependencies with published security fixes, within the existing version limits: djangorestframework, PyJWT, urllib3, cryptography, certifi, sqlparse, soupsieve, pyasn1, dnspython, anyio and brotli.
