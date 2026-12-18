@@ -1,4 +1,5 @@
 .. This file is a fragment, pulled into each platform's 4.0.1 to 4.0.2 upgrade guide
+   (which 4.0.2 sites also follow to 4.0.3)
    with `.. include::`. It is excluded from the build in conf.py, because an included
    file that is also read as a document has every label in it reported as a
    duplicate.
@@ -8,6 +9,14 @@
 
 Before you start
 ----------------
+
+.. note::
+
+    **Upgrading 4.0.2 to 4.0.3? Use this page.** The steps are the same. 4.0.3 runs no
+    migrations, so ``migrate`` reports *No migrations to apply*. What this page says
+    4.0.2 changes, its eight migrations and, on Docker, the ``.env`` and secret-key
+    steps, is for sites coming from 4.0.1: a 4.0.2 site has already done it. Stop and
+    start every service as the steps say, so the new time zone rules are loaded.
 
 **Back up your database and your uploads, and check the backup opens.** That is
 the same thing you would do before any QATrack+ upgrade.
