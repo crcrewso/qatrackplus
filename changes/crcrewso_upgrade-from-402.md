@@ -1,0 +1,1 @@
+* **Upgrading**: 4.0.3 runs no database migrations. Upgrade a 4.0.2 site with the same steps as the 4.0.1 upgrade guide for your platform (Linux, Windows or Docker); each guide now says which of its notes a 4.0.2 site can skip.
