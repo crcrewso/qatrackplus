@@ -4,6 +4,8 @@ from django.forms.utils import timezone
 from django.http import HttpResponseRedirect
 from django.template.loader import get_template
 from django.urls import resolve, reverse
+from django.utils.html import format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 from django.views.generic import CreateView, DetailView
 from listable.views import (
@@ -163,6 +165,11 @@ class IssueList(BaseListableView):
         template = get_template('issue_tracker/table_context_issue_status.html')
         c = {'issue_status': i.issue_status, 'request': self.request}
         return template.render(c)
+
+    def issue_tags__name(self, i):
+        # listable joins a many-valued column with multi_separator as a plain string, which it then escapes, so the
+        # separator showed as text. Escape the tag names and mark the cell safe instead (#955).
+        return format_html_join(mark_safe(self.multi_separator), '{}', ((t.name,) for t in i.issue_tags.all()))
 
     def description(self, i):
         template = get_template('issue_tracker/table_context_issue_description.html')
