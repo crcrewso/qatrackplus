@@ -1093,3 +1093,23 @@ class TestGetTimeDisplayPluralisation(TestCase):
         assert singular != "1 minute ago", "fr fell back to English"
         assert plural != "7 minutes ago", "fr fell back to English"
         assert singular != plural
+
+
+class TestServiceEventsByUnitList(TestCase):
+    """A unit's service event list fills its table (#955).
+
+    Each row's action buttons link back via get_next(), which reversed the list's URL with ``unit__number``; the URL
+    takes ``unit_number``, so the table data answered 500 as soon as the unit had a service event.
+    """
+
+    def setUp(self):
+        create_user(is_superuser=True)
+        self.client.login(username='user', password='password')
+        self.se = sl_utils.create_service_event()
+
+    def test_table_data_loads(self):
+        unit = self.se.unit_service_area.unit
+        url = reverse('sl_list_by_unit', kwargs={'unit_number': unit.number})
+        response = self.client.get(url, {'sEcho': 1}, headers={"x-requested-with": 'XMLHttpRequest'})
+        assert response.status_code == 200
+        assert len(json.loads(response.content)['aaData']) == 1
