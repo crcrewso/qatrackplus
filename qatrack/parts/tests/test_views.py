@@ -1,7 +1,9 @@
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import Q
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
+from qatrack.attachments.models import Attachment
 from qatrack.parts import models as p_models
 from qatrack.parts import views as p_views
 from qatrack.qa.tests import utils as qa_utils
@@ -261,3 +263,49 @@ class TestPartViews(TestCase):
     def test_parts_low_title(self):
         response = self.client.get(reverse('low_inventory_parts_list'))
         self.assertContains(response, 'Low Inventory Parts')
+
+
+class TestPartsListCells(TestCase):
+    """The parts list's HTML cells render, and the names in them stay escaped (#955).
+
+    django-listable escapes every cell that isn't marked safe, so a cell built as a plain string
+    showed its markup as text on 4.0.
+    """
+
+    def setUp(self):
+        self.user = qa_utils.create_user(is_superuser=True)
+        room = sl_utils.create_room(name='Room <b>1</b>')
+        self.part = sl_utils.create_part(part_number='PN-955')
+        storage = sl_utils.create_storage(room=room, location='Shelf <i>2</i>')
+        p_models.PartStorageCollection.objects.create(part=self.part, storage=storage, quantity=3)
+        self.view = p_views.PartsList()
+        self.view.request = RequestFactory().get(reverse('parts_list'))
+        self.view.request.user = self.user
+
+    def test_locations_render_with_badge(self):
+        cell = self.view.format_col('locations', self.part)
+        assert '<div style="display: inline-block; white-space: nowrap;">' in cell
+        assert '<span class="badge">3</span>' in cell
+        assert '&lt;div' not in cell
+
+    def test_location_and_room_names_stay_escaped(self):
+        cell = self.view.format_col('locations', self.part)
+        assert 'Room &lt;b&gt;1&lt;/b&gt;' in cell
+        assert 'Shelf &lt;i&gt;2&lt;/i&gt;' in cell
+        assert '<b>' not in cell and '<i>' not in cell
+
+    def test_image_attachment_renders(self):
+        image = SimpleUploadedFile('TESTRUNNER_part_955.png', b'not really a png')
+        Attachment.objects.create(part=self.part, attachment=image, created_by=self.user)
+        pdf = SimpleUploadedFile('TESTRUNNER_part_955.pdf', b'%PDF-1.4')
+        Attachment.objects.create(part=self.part, attachment=pdf, created_by=self.user)
+        part = p_models.Part.objects.get(pk=self.part.pk)
+        cell = self.view.format_col('attachments', part)
+        assert '<div class="hover-img">' in cell
+        assert '<img class="listable-image"' in cell
+        assert '<i class="fa fa-paperclip fa-fw"' in cell
+        assert '&lt;' not in cell
+
+    def test_missing_part_number_renders(self):
+        part = sl_utils.create_part(part_number='')
+        assert self.view.format_col('part_number', part) == '<em>N/A</em>'

@@ -1,0 +1,1 @@
+* **Parts**: The All Parts list shows its storage locations, with their quantity badges, and its attachments again, with image previews on hover. On 4.0 both columns showed their HTML as text ([#955](https://github.com/qatrackplus/qatrackplus/issues/955)).
