@@ -1,4 +1,6 @@
+import csv
 import json
+from io import StringIO
 from unittest import mock
 
 from django.contrib.auth.models import Permission, User
@@ -862,6 +864,68 @@ class TestServiceLogViews(TestCase):
         self.assertTrue('%s,%s,0,1,1.00,0.00,1.00,0.00,1' % (self.usa2.unit.name, self.usa2.unit.type.name) in csv)
         self.assertTrue('%s,%s,0,2,2.00,0.00,2.00,0.00,2' % (self.usa3.unit.name, self.usa3.unit.type.name) in csv)
         self.assertTrue('Totals:,0.0,3,3.00,0.00,3.00,0.00,3' in csv)
+
+
+class TestServiceEventExport(TestCase):
+
+    def setUp(self):
+        self.client.force_login(create_user(is_superuser=True))
+        self.se = sl_utils.create_service_event(problem_description="the exported one")
+
+    def export(self, report_format="csv"):
+        resp = self.client.get(reverse('sl_service_event_report', kwargs={'pk': self.se.pk}), {'type': report_format})
+        assert resp.status_code == 200
+        return resp.content
+
+    def rows(self):
+        return list(csv.reader(StringIO(self.export().decode())))
+
+    def exported_ids(self):
+        rows = self.rows()
+        header = next(i for i, row in enumerate(rows) if row and row[0] == "Service Event ID")
+        return [int(row[0]) for row in rows[header + 1:]]
+
+    def test_only_the_event(self):
+        """Not the unit's other events of the same day, whatever they have in common"""
+        usa = self.se.unit_service_area
+        common = {'service_type': self.se.service_type, 'datetime_service': self.se.datetime_service}
+        sl_utils.create_service_event(unit_service_area=usa, **common)
+        sl_utils.create_service_event(unit_service_area=sl_utils.create_unit_service_area(unit=usa.unit), **common)
+        assert self.exported_ids() == [self.se.pk]
+
+    def test_unit_no_longer_serviceable(self):
+        unit = self.se.unit_service_area.unit
+        unit.is_serviceable = False
+        unit.save()
+        assert self.exported_ids() == [self.se.pk]
+        assert ["Unit(s):", unit.name] in [row[:1] + [row[1].split(" - ")[-1]] for row in self.rows() if len(row) == 2]
+        for report_format in ("xlsx", "pdf"):
+            assert self.export(report_format)
+
+    def test_header_names_the_events_own_details(self):
+        # so that an event's area and its unit's area have different ids
+        for __ in range(3):
+            sl_utils.create_service_area()
+        self.se.unit_service_area = sl_utils.create_unit_service_area()
+        self.se.save()
+        rows = self.rows()
+        assert ["Service Area:", self.se.unit_service_area.service_area.name] in rows
+        assert ["Service Type:", self.se.service_type.name] in rows
+
+
+class TestServiceEventsByUnitList(TestCase):
+
+    def test_rows(self):
+        """The table's own request answers with this unit's events only"""
+        self.client.force_login(create_user(is_superuser=True))
+        se = sl_utils.create_service_event()
+        sl_utils.create_service_event()
+        url = reverse('sl_list_by_unit', kwargs={'unit_number': se.unit_service_area.unit.number})
+        assert self.client.get(url).status_code == 200
+        resp = self.client.get(url, headers={"x-requested-with": 'XMLHttpRequest'})
+        assert resp.status_code == 200
+        assert resp.json()['iTotalRecords'] == 1
+        assert url in str(resp.json()['aaData'])
 
 
 class TestServiceEventTemplateSearcher(TestCase):
