@@ -2035,12 +2035,17 @@ def service_log_report(request, pk):
         'visible_to': [],
     }
 
+    unit = se.unit_service_area.unit
     report_opts = {
         'datetime_service': "%s - %s" % (se_date, se_date),
-        'unit_service_area__unit': [se.unit_service_area.unit.id],
-        'unit_service_area__service_area': [se.unit_service_area],
-        'unit_service_area__service_type': [se.service_type],
+        'unit_service_area__unit': [unit.id],
+        'unit_service_area__service_area': [se.unit_service_area.service_area_id],
+        'service_type': [se.service_type_id],
     }
     report = ServiceEventDetailsReport(base_opts=base_opts, report_opts=report_opts, user=request.user)
+
+    # The options above match every event like this one that day, and only offer units that are still serviceable.
+    report.filter_set.queryset = report.filter_set.queryset.filter(pk=se.pk)
+    report.filter_set.form.fields['unit_service_area__unit'].choices = [(unit.id, unit.name)]
 
     return report.render_to_response(base_opts['report_format'])
