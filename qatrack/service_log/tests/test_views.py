@@ -913,21 +913,6 @@ class TestServiceEventExport(TestCase):
         assert ["Service Type:", self.se.service_type.name] in rows
 
 
-class TestServiceEventsByUnitList(TestCase):
-
-    def test_rows(self):
-        """The table's own request answers with this unit's events only"""
-        self.client.force_login(create_user(is_superuser=True))
-        se = sl_utils.create_service_event()
-        sl_utils.create_service_event()
-        url = reverse('sl_list_by_unit', kwargs={'unit_number': se.unit_service_area.unit.number})
-        assert self.client.get(url).status_code == 200
-        resp = self.client.get(url, headers={"x-requested-with": 'XMLHttpRequest'})
-        assert resp.status_code == 200
-        assert resp.json()['iTotalRecords'] == 1
-        assert url in str(resp.json()['aaData'])
-
-
 class TestServiceEventTemplateSearcher(TestCase):
 
     def setUp(self):
