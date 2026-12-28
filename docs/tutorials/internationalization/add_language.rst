@@ -14,20 +14,46 @@ Prerequisites
 - Python 3.12+ and uv package manager installed
 - Translation tools installed (see below)
 
-Supported Languages
--------------------
+Choosing the Language Code
+--------------------------
 
-QATrack+ supports any language that Django supports. Common language codes include:
+QATrack+ names languages the way Django does. Django translates its own messages,
+such as form errors and much of the admin pages, under those names, so a code it
+doesn't know leaves them untranslated. Django's codes are in the ``LANGUAGES`` list of
+its `default settings
+<https://github.com/django/django/blob/stable/4.2.x/django/conf/global_settings.py>`__.
 
-- **French**: ``fr``
-- **Spanish**: ``es`` 
-- **German**: ``de``
-- **Italian**: ``it``
-- **Portuguese**: ``pt``
-- **Chinese**: ``zh``
-- **Japanese**: ``ja``
-- **Korean**: ``ko``
-- **Russian**: ``ru``
+The code is written one way in settings and another way for the folder and the
+``makemessages`` and ``compilemessages`` commands:
+
+======================  ================  ====================
+Language                Code in settings  Folder and commands
+======================  ================  ====================
+French                  ``fr``            ``fr``
+French (Canada)         ``fr-ca``         ``fr_CA``
+Spanish                 ``es``            ``es``
+German                  ``de``            ``de``
+Italian                 ``it``            ``it``
+Portuguese              ``pt``            ``pt``
+Portuguese (Brazil)     ``pt-br``         ``pt_BR``
+Japanese                ``ja``            ``ja``
+Korean                  ``ko``            ``ko``
+Russian                 ``ru``            ``ru``
+Chinese (Traditional)   ``zh-hant``       ``zh_Hant``
+Chinese (Simplified)    ``zh-hans``       ``zh_Hans``
+======================  ================  ====================
+
+Use the general code unless your translation is written for one region.
+
+**Regional versions**
+
+A region can have its own version beside the general one, as ``fr-ca`` does beside
+``fr``. Django doesn't list ``fr-ca``, but it finds ``fr`` from the first part of the
+code, so a string missing from ``fr-ca`` is shown in ``fr``.
+
+That doesn't work for regional Chinese codes such as ``zh-hk`` or ``zh-mo``: what they
+are missing, including Django's own messages, is shown in the site's default language,
+not in ``zh-hant``. Start one of those from a complete copy of the general version.
 
 Step 1: Generate Translation Files
 ----------------------------------
@@ -40,7 +66,8 @@ First, you need to extract all translatable strings from your codebase using Dja
     # Generate Django template and Python file translations messages
     python manage.py makemessages -l es
 
-Replace ``es`` with your desired language code (e.g., ``fr`` for French, ``de`` for German).
+Replace ``es`` with your language's folder name from the table above (e.g., ``de`` or
+``zh_Hant``).
 
 This command will:
 
@@ -55,7 +82,7 @@ To extract the messages from JavaScript files, we run:
     # Generate JavaScript file translations messages
     python manage.py makemessages -l es -d djangojs
 
-As before, replace ``es`` with your desired language code (e.g., ``fr`` for French, ``de`` for German).
+As before, replace ``es`` with your language's folder name.
 
 This command will:
 
@@ -103,6 +130,10 @@ The script will:
 * Preserve format variables like ``%(name)s`` and ``{variable}``
 * Skip non-translatable content (numbers, punctuation, etc.)
 
+The script uses one code for both the folder and Google Translate, so it only works
+where the two are the same, as for ``es``. It can't be used for Chinese or for regional
+versions.
+
 **Important**: Even with automated translation, manual review and editing will likely still be necessary. 
 Always review the results for accuracy, especially:
 
@@ -123,7 +154,9 @@ Once you have translated the strings, compile them into Django's binary format:
     # Or compile a specific language
     python manage.py compilemessages --locale=es
 
-This creates ``.mo`` files that Django uses at runtime.
+This creates the ``.mo`` files that Django uses at runtime. QATrack+ keeps them in the
+repository, so commit them with the ``.po`` files. The test suite fails if one is
+missing or out of date.
 
 Checking what is actually translated
 ------------------------------------
@@ -170,44 +203,21 @@ To see which strings are still missing for one language:
     ``check_translations`` counts what the ``.mo`` actually provides, not what the
     ``.po`` appears to contain.
 
-Step 4: Configure Language Settings
------------------------------------
+Step 4: Offer the Language
+--------------------------
 
-QATrack+ requires explicit configuration of available languages in your local settings. 
-The system will only display languages that are explicitly configured in the `LANGUAGES` setting.
+QATrack+ only offers the languages listed in the ``LANGUAGES`` setting. A folder in
+``qatrack/locale`` is not enough.
 
-In ``qatrack/local_settings.py`` configure the language settings for your environment:
+* **To contribute the language to QATrack+**, add it to ``LANGUAGES`` in
+  ``qatrack/settings.py``, with its code from the table above:
 
-.. code-block:: python
+  .. code-block:: python
 
-    # Language Configuration
-    USE_I18N = True
-    USE_L10N = True
-    LANGUAGE_CODE = 'es'  # Change to your language code
+      LANGUAGES = [('en', 'English'), ('fr', 'Français'), ('es', 'Español'), ('de', 'Deutsch')]
 
-    # Add locale paths to tell Django where to find translation files
-    LOCALE_PATHS = [
-        os.path.join(os.path.dirname(__file__), 'locale'),
-    ]
-
-**Configure Available Languages (Required)**
-You must explicitly define which languages appear in the language selector:
-
-.. code-block:: python
-
-    # Available languages for translation (required)
-    LANGUAGES = [
-        ('en', 'English'),
-        ('es', 'Spanish'),  # Add your new language here
-        ('fr', 'French'),
-        # Add more languages as needed
-    ]
-
-**How it works:**
-QATrack+ uses a context processor that scans your locale directory to detect available 
-translation files, but only displays languages that are explicitly configured in the 
-`LANGUAGES` setting. This gives you full control over which languages are presented 
-to users while still maintaining the ability to detect available translations.
+* **To use it on your own site only**, set ``LANGUAGES`` in ``local_settings.py``
+  instead. See :ref:`configure_language`.
 
 Known Issues
 ------------
@@ -258,6 +268,16 @@ You can contribute in several ways:
     creating a pull request. This allows us to review and merge your changes
     efficiently.
     
+    Please make sure your pull request:
+
+    - starts from the ``develop`` branch, and targets it
+    - includes the ``.po`` and the compiled ``.mo`` files
+    - adds the language to ``LANGUAGES`` in ``qatrack/settings.py``
+    - adds a release note (see ``changes/README.md``)
+    - says whether AI or machine translation was used
+    - says who checked the clinical terms, such as tolerance, action level and return
+      to service. If nobody has yet, say so and we'll look for someone who can.
+
     **If You Are Not Familiar with Pull Requests, Here's an Overview:**
     
     - **GitHub Pull Request Guide**: `Creating a pull request <https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request>`_

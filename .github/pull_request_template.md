@@ -46,6 +46,9 @@ _Confirm which branch this targets (e.g. master)._
   exits 1 and prints *nothing*, which reads exactly like "no migrations needed".)
 - [ ] Docker builds succeed if touched.
 - [ ] Docs updated under `docs/` if behaviour, settings, or APIs changed.
+- [ ] If this adds or changes a translation: the compiled `.mo` files are included, and
+  the description says who checked the clinical terms (see
+  `docs/tutorials/internationalization/add_language.rst`).
 - [ ] If you think this could be user-facing, please add a new file as
   `changes/<user>_<purpose>.md`, rather than an edit to `release_notes.md`
   (see `changes/README.md`, the previous behaviour was leading to unnecessary commit conflicts).

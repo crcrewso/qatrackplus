@@ -1,0 +1,1 @@
+* **Translations**: The guides to adding and configuring a language now use Django's language codes (Traditional Chinese is `zh-hant`, not `zh`), say what a contributed translation needs, and explain how QATrack+ picks each user's language.
