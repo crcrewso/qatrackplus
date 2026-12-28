@@ -1,0 +1,1 @@
+* **Windows installation**: The guide now says at the start that QATrack+ should be the only site IIS serves on its server. Its rewrite rules apply to the whole server, so any other IIS site there stops working. The setup steps are unchanged.

@@ -27,6 +27,14 @@ If you are upgrading an existing QATrack+ installation from version 3.1, please 
 * :ref:`Upgrading an existing v3.x.y installation to 4.0.0
   <win_upgrading_40>`.
 
+.. warning::
+
+   **QATrack+ should be the only site IIS serves on this server.** This guide
+   gives all of IIS to QATrack+: it stops the default site and sends every
+   request the server receives to QATrack+. Any other website hosted by IIS on
+   the same server will stop working. If IIS already hosts something there, use
+   a separate server or virtual machine for QATrack+.
+
 .. note::
 
    This guide assumes you have SQL Server Management Studio (SSMS) and Internet
@@ -379,7 +387,10 @@ Setting up IIS
 To start open up the Internet Information Services (IIS) application. We are
 going to use IIS for two purposes: first, it is going to serve all of our
 static media (css, js and images) and second it is going to act as a reverse
-proxy to forward the QATrack+ specific requests to CherryPy.
+proxy to forward all other requests to CherryPy.
+
+These steps assume QATrack+ is the only site IIS serves on this server. Don't
+follow them on a server where IIS hosts anything else.
 
 If IIS is not installed, open Server Manager, select `Manage -> Add Roles and Features`, click `Next` until you reach `Server Roles`, check `Web Server (IIS)`, and follow the prompts to install it. The default options are sufficient.
 
@@ -387,7 +398,7 @@ Before configuring IIS, please make sure you have both `URL Rewrite 2.1 <https:/
 Request Routing 3.0 <https://www.iis.net/downloads/microsoft/application-request-routing>`__ IIS
 modules installed. These can be installed manually from the provided links.
 
-After installing these modules, you will need to close & re-open IIS. Alternatively, the `deploy\\win\\iis_install.ps1` script can automate some of this setup. When testing static access, ensure the IIS server is running.
+After installing these modules, you will need to close & re-open IIS. Alternatively, the `deploy\\win\\iis_install.ps1` script can automate some of this setup. It puts the two URL rewrite rules described below on the QATrack Static site instead of the top level server; either place works on a server used only for QATrack+. When testing static access, ensure the IIS server is running.
 
 Enabling Proxy in Application Request Routing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -447,7 +458,8 @@ address http://localhost/static/qa/img/tux.png You should see a picture of the
 Linux penguin.
 
 Next, select the top level server in the Connections pane and then double click
-URL Rewrite:
+URL Rewrite. Rules added there apply to every site on the server, which is why
+QATrack+ has to be the only one:
 
 .. figure:: images/url_rewrite.png
    :alt: URL Rewrite
@@ -489,8 +501,9 @@ You should now be able to visit http://localhost/ in a browser on your server
 and see the QATrack+ login page.  Congratulations, you now have a functional
 QATrack+ setup on your Windows Server!
 
-If you see a "403.14 Forbidden" error, double check you added the URL rewrite
-rules to the top level server, and not the QATrack Static site.
+If you see a "403.14 Forbidden" error, IIS is not applying the URL rewrite
+rules. Double check that both rules exist, in the order shown above. If you added
+them by hand, they belong on the top level server.
 
 If you see a "403 CSRF" error, double check that you set the `CSRF_TRUSTED_ORIGINS` setting in your `local_settings.py` file to include your server name, url, and IP address. 
 
@@ -499,9 +512,9 @@ service was installed correctly and is running.
 
 .. note::
 
-   There are many different ways to configure IIS.  The method I've used
-   above is simple and works well when QATrack+ is the only web service
-   running on a server.
+   There are many different ways to configure IIS. The method above is
+   deliberately simple, and is only meant for a server where QATrack+ is the
+   only site IIS serves.
 
 Setting up Django Q
 -------------------
