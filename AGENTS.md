@@ -122,8 +122,13 @@ requirements/   # Pinned pip requirements (dev.txt) — see TODO below
 > source for translations — the paired `.mo` files are compiled binaries
 > generated from them and must never be hand-edited. After changing a
 > `.po` file, regenerate its catalog with
-> `uv run python manage.py compilemessages`. Supported language codes are
+> `uv run python manage.py compilemessages`, and commit both: the test suite
+> fails if a `.mo` is missing or out of date. Supported language codes are
 > defined by `LANGUAGES` in `qatrack/settings.py`: `en`, `fr`, `fr-ca`, `es`.
+> A new language uses Django's code (`zh-hant`, not `zh` or `zh-tw`). Don't
+> claim the clinical terms were checked unless a person who knows them did;
+> say in the pull request who did, or that nobody has yet. The full list is in
+> `docs/tutorials/internationalization/add_language.rst`.
 
 ---
 
