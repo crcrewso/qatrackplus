@@ -896,7 +896,8 @@ indefinitely.
 Language Settings
 ~~~~~~~~~~~~~~~~~
 
-``LANGUAGE_CODE`` sets the default language for your site, and
+``LANGUAGE_CODE`` sets the default language for your site, used when neither the
+user nor their browser asks for a language your site offers, and
 ``LANGUAGE_COOKIE_AGE`` controls how long (in seconds) a user's own language
 choice is remembered in their browser. QATrack+ defaults to one year, so a
 user who switches language is not silently reset back to the site default a

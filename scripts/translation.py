@@ -187,7 +187,9 @@ Examples:
   python scripts/translation.py all es
   python scripts/translation.py compile
 
-Supported language codes: fr, es, de, it, pt, zh, ja, ko, ru, etc.
+Supported language codes: fr, es, de, it, pt, ja, ko, ru, etc.
+Chinese and regional versions need a different code for Google Translate than for
+their folder, so this script can't translate them.
         """)
         return
 
