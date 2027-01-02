@@ -212,7 +212,6 @@ class PartsList(BaseListableView):
 
     # order_by = ['part_number']
     kwarg_filters = None
-    multi_separator = '<span class="padding-0-10">|</span>'
 
     fields = (
         'actions',
@@ -332,14 +331,13 @@ class PartsList(BaseListableView):
 
         tmp_cache = defaultdict(lambda: {'rooms': [], 'locations': []})
         for part_id, quantity, loc, site_name, room_name in psc:
-            site = "%s/" % site_name if site_name else ""
-            # format_html escapes the names, which users type in, and marks the cell safe so listable
-            # renders it rather than escaping the markup too (#955).
+            site = f"{site_name}/" if site_name else ""
+            place = f"{site}{room_name}/{loc}" if loc else f"{site}{room_name}"
+            # format_html escapes the names, which users type in, and marks the cell safe so that listable
+            # renders the markup rather than escaping it too.
             text = format_html(
-                '<div style="display: inline-block; white-space: nowrap;">{}{}/{} <span class="badge">{}</span></div>',
-                site,
-                room_name,
-                loc or '',
+                '<div style="display: inline-block; white-space: nowrap;">{} <span class="badge">{}</span></div>',
+                place,
                 quantity,
             )
             tmp_cache[part_id]['locations'].append(text)
@@ -353,7 +351,7 @@ class PartsList(BaseListableView):
             self._parts_locations_cache[part_id]['rooms'] = ', '.join(storages['rooms'])
 
     def part_number(self, part):
-        return part.part_number or mark_safe('<em>N/A</em>')
+        return part.part_number or format_html('<em>{}</em>', _("N/A"))
 
     def attachments(self, part):
         return listable_attachment_tags(part)
