@@ -51,6 +51,9 @@ RELEASE_TAG = re.compile(r'^v(\d+)\.(\d+)\.(\d+)$')
 
 VERSION_IN_SETTINGS = re.compile(r'^VERSION\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 
+# A pre-release of X.Y.Z, as develop has declared before (`3.1.0RC1` to `RC5`, `3.2.alpha`): X.Y.Z is not reached yet.
+PRE_RELEASE = re.compile(r'^(\d+)\.(\d+)(?:\.(\d+))?[.-]?(?:rc|alpha|a|beta|b|dev)[.-]?\d*$', re.IGNORECASE)
+
 # The release a line's upgrade pages start from, where it has been decided. A new line
 # upgrades from one fixed patch of the line before - `*_upgrade_from_4_0_1.rst` and its
 # predecessors are each written against one source version, not against a whole line - so the
@@ -96,6 +99,9 @@ def declared_version(settings_text):
     found = VERSION_IN_SETTINGS.search(settings_text)
     if not found:
         raise RuntimeError('no VERSION assignment found in qatrack/settings.py')
+    pre = PRE_RELEASE.match(found.group(1))
+    if pre:
+        return (int(pre.group(1)), int(pre.group(2)), int(pre.group(3) or 0))
     parts = found.group(1).split('.')
     if len(parts) not in (3, 4) or not all(p.isdigit() for p in parts):
         raise RuntimeError('VERSION is %r, which is not a release version (X.Y.Z, or X.Y.Z.N for a '
@@ -103,7 +109,12 @@ def declared_version(settings_text):
     return tuple(int(p) for p in parts[:3])
 
 
-def tags_to_check(tags, current):
+def is_pre_release(version_text):
+    """Whether a declared VERSION is a pre-release (`4.1.0rc1`), whose release is not reached yet."""
+    return bool(PRE_RELEASE.match(version_text))
+
+
+def tags_to_check(tags, current, reached=True):
     """The releases of this line that must be pullable onto it, oldest first.
 
     The same `X.Y` line, up to and including the version the tree declares. A later version is a
@@ -114,7 +125,7 @@ def tags_to_check(tags, current):
     wanted = []
     for tag in tags:
         version = version_of(tag)
-        if version and version[:2] == current[:2] and version <= current:
+        if version and version[:2] == current[:2] and (version <= current if reached else version < current):
             wanted.append((version, tag))
     return [tag for _, tag in sorted(wanted)]
 
@@ -173,18 +184,29 @@ def _check(argv, root):
     settings_text = git('show', '%s:qatrack/settings.py' % source, cwd=root)
     current = declared_version(settings_text)
     declared = VERSION_IN_SETTINGS.search(settings_text).group(1)
+    pre = is_pre_release(declared)
+    if args.tag is not None and pre:
+        print('FAIL: %s was pushed, but the tree it tags declares a pre-release, VERSION %s. Tag the commit '
+              'that declares the release.' % (args.tag, declared))
+        return 1
     if args.tag is not None and version_of(args.tag) != current:
         # Otherwise the pushed tag is never selected below, and goes unchecked.
         print('FAIL: %s was pushed, but the tree it tags declares VERSION %s. Tag the commit '
               'that declares that version, or correct VERSION.' % (args.tag, '.'.join(str(p) for p in current)))
         return 1
     tags = git('tag', '--list', 'v*', cwd=root).split()
-    wanted = tags_to_check(tags, current)
+    wanted = tags_to_check(tags, current, reached=not pre)
 
     release = '.'.join(str(p) for p in current)
     print('version %s (from %s), tip %s (%s)' % (
-        declared if declared == release else '%s (release %s)' % (declared, release),
+        declared if declared == release else '%s (%s %s)' % (declared, 'before release' if pre else 'release', release),
         source, tip, git('rev-parse', '--short', tip, cwd=root).strip()))
+
+    if git('rev-parse', '--is-shallow-repository', cwd=root).strip() == 'true':
+        # A shallow clone has the tags but not the commits between them, so a tag can look reachable or not by
+        # accident of depth.
+        print('FAIL: this clone is shallow. Fetch the full history (`fetch-depth: 0` in CI) and run again.')
+        return 1
 
     if not [t for t in tags if version_of(t)]:
         # No release tag at all is nearly always a shallow clone, which would otherwise pass
@@ -231,11 +253,17 @@ def _check(argv, root):
         for tag in broken:
             related = subprocess.run(('git', 'merge-base', tag, tip), cwd=str(root), capture_output=True).returncode == 0
             print('    git merge -s ours %s%s' % ('' if related else '--allow-unrelated-histories ', tag))
-        print('which makes the tag reachable and leaves the tree exactly as it is.')
+        print('which makes the tag reachable and leaves the tree exactly as it is. First check what only the tag '
+              'has:')
+        for tag in broken:
+            print('    git cherry -v %s %s' % (tip, tag))
+        print('Each line starting `+` is a commit on the tag whose change the branch lacks. `-s ours` keeps none of '
+              'them, so carry any that matter onto the branch before the merge.')
         return 1
 
-    print('\nOK: every %d.%d release up to %s can be pulled onto this branch, and so can the '
-          'release the line before it ended on.' % (current[0], current[1], '.'.join(str(p) for p in current)))
+    print('\nOK: every %d.%d release %s %s can be pulled onto this branch, and so can the '
+          'release the line before it ended on.' % (current[0], current[1], 'below' if pre else 'up to',
+                                                   '.'.join(str(p) for p in current)))
     return 0
 
 
