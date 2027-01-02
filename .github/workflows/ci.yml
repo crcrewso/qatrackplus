@@ -289,7 +289,7 @@ jobs:
 
       - name: Start Docker Containers
         working-directory: deploy/docker
-        run: docker compose up -d --wait --wait-timeout 300
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/compose-retry-busy-port.sh" up -d --wait --wait-timeout 300
 
       - name: Check Running Containers
         run: docker ps -a
@@ -1239,7 +1239,7 @@ jobs:
         working-directory: ../base/deploy/docker
         run: |
           cp .env.example .env
-          docker compose up -d --build --wait --wait-timeout 300
+          bash "$GITHUB_WORKSPACE/.github/scripts/compose-retry-busy-port.sh" up -d --build --wait --wait-timeout 300
 
       - name: Record 4.0.1 state and add data
         # 4.0.1 runs the server as root, so the files it writes to the shared
@@ -1426,7 +1426,8 @@ jobs:
           cp .env.example .env
           printf '\nQATRACK_UID=%s\nQATRACK_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
           echo "runner uid=$(id -u) gid=$(id -g)"
-          docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait --wait-timeout 300
+          bash "$GITHUB_WORKSPACE/.github/scripts/compose-retry-busy-port.sh" \
+            -f compose.yaml -f compose.dev.yaml up -d --build --wait --wait-timeout 300
 
       - name: Container logs
         if: always()
