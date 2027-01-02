@@ -167,8 +167,8 @@ class IssueList(BaseListableView):
         return template.render(c)
 
     def issue_tags__name(self, i):
-        # listable joins a many-valued column with multi_separator as a plain string, which it then escapes, so the
-        # separator showed as text. Escape the tag names and mark the cell safe instead (#955).
+        # Left to itself, listable joins the tags with multi_separator and then escapes the whole cell, separator
+        # included. Joining here escapes only the tag names.
         return format_html_join(mark_safe(self.multi_separator), '{}', ((t.name,) for t in i.issue_tags.all()))
 
     def description(self, i):

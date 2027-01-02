@@ -1098,8 +1098,8 @@ class TestGetTimeDisplayPluralisation(TestCase):
 class TestServiceEventsByUnitList(TestCase):
     """A unit's service event list fills its table (#955).
 
-    Each row's action buttons link back via get_next(), which reversed the list's URL with ``unit__number``; the URL
-    takes ``unit_number``, so the table data answered 500 as soon as the unit had a service event.
+    Each row's action buttons link back to the list through get_next(), which has to reverse the list's own URL,
+    so the table data can only load once the unit has a service event if that reverse works.
     """
 
     def setUp(self):

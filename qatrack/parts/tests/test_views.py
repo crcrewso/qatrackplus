@@ -1,6 +1,9 @@
+import os
+import tempfile
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import Q
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from qatrack.attachments.models import Attachment
@@ -268,8 +271,8 @@ class TestPartViews(TestCase):
 class TestPartsListCells(TestCase):
     """The parts list's HTML cells render, and the names in them stay escaped (#955).
 
-    django-listable escapes every cell that isn't marked safe, so a cell built as a plain string
-    showed its markup as text on 4.0.
+    django-listable escapes every cell that isn't marked safe, so a cell that holds markup has to be
+    built as safe HTML, with the user-entered names in it escaped.
     """
 
     def setUp(self):
@@ -294,13 +297,22 @@ class TestPartsListCells(TestCase):
         assert 'Shelf &lt;i&gt;2&lt;/i&gt;' in cell
         assert '<b>' not in cell and '<i>' not in cell
 
-    def test_image_attachment_renders(self):
+    def test_image_and_file_attachments_render(self):
+        media = tempfile.TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        uploads = os.path.join(media.name, 'uploads')
+        os.makedirs(os.path.join(uploads, 'tmp'))
+        overrides = override_settings(
+            MEDIA_ROOT=media.name, UPLOAD_ROOT=uploads, TMP_UPLOAD_ROOT=os.path.join(uploads, 'tmp')
+        )
+        overrides.enable()
+        self.addCleanup(overrides.disable)
+
         image = SimpleUploadedFile('TESTRUNNER_part_955.png', b'not really a png')
         Attachment.objects.create(part=self.part, attachment=image, created_by=self.user)
         pdf = SimpleUploadedFile('TESTRUNNER_part_955.pdf', b'%PDF-1.4')
         Attachment.objects.create(part=self.part, attachment=pdf, created_by=self.user)
-        part = p_models.Part.objects.get(pk=self.part.pk)
-        cell = self.view.format_col('attachments', part)
+        cell = self.view.format_col('attachments', self.part)
         assert '<div class="hover-img">' in cell
         assert '<img class="listable-image"' in cell
         assert '<i class="fa fa-paperclip fa-fw"' in cell

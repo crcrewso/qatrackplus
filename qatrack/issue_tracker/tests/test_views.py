@@ -10,8 +10,8 @@ from qatrack.qa.tests import utils as qa_utils
 class TestIssueListTags(TestCase):
     """An issue's tags render with their separator, and the tag names stay escaped (#955).
 
-    django-listable joins a many-valued column with multi_separator as a plain string, then escapes it, so the
-    separator's markup showed as text.
+    The separator is markup. Left to itself, django-listable joins a many-valued column with it and then escapes
+    the whole cell, so the view joins the tags itself.
     """
 
     def setUp(self):
@@ -31,7 +31,6 @@ class TestIssueListTags(TestCase):
         self.view = i_views.IssueList()
         self.view.request = RequestFactory().get(reverse('issue_list'))
         self.view.request.user = self.user
-        self.view.widgets = dict(self.view.widgets)
 
     def test_tags_render_with_their_separator(self):
         cell = self.view.format_col('issue_tags__name', self.issue)

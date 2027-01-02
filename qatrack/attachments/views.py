@@ -13,7 +13,8 @@ def listable_attachment_tags(obj, joiner=" "):
     input object.  Images will be shown as hover images and other attachments will be
     shown as paperclip icons.
 
-    The result is marked safe, because listable escapes anything that isn't (#955).
+    The result is marked safe, so that listable renders it rather than escaping it. ``joiner`` is escaped
+    like any other text, so it can't carry markup.
     """
     items = []
     attachments = obj.attachment_set.all()
