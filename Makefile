@@ -4,7 +4,7 @@
 # so a target here can reach a production database. Nothing in it should be a
 # shorter way to do something irreversible than doing it by hand.
 
-VERSION=4.0.2
+VERSION=4.0.3
 
 # The schema diagram covers a minor line, not a patch: the models do not change
 # between 4.0.0 and 4.0.2, and only ever one diagram per x.y has been published

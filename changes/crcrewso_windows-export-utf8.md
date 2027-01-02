@@ -1,0 +1,1 @@
+* **Backups**: The database export in the backup guide now writes UTF-8 on every platform (`python -X utf8 manage.py dumpdata ... -o qatrack-export.json`). On Windows the command it gave before wrote the system's encoding, or UTF-16 from PowerShell, so `loaddata` couldn't restore any site whose data held a character outside plain ASCII.

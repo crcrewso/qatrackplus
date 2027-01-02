@@ -226,9 +226,14 @@ matched the source, with all 1,179 objects installed.
 
 .. code-block:: bash
 
-    python manage.py dumpdata --indent 1 \
+    python -X utf8 manage.py dumpdata --indent 1 \
         -e contenttypes -e auth.permission -e sessions -e admin.logentry -e django_q \
-        > qatrack-export.json
+        -o qatrack-export.json
+
+On Windows, type it on one line. ``-X utf8`` and ``-o`` matter there: without them
+the file is written in Windows' own encoding, or as UTF-16 by PowerShell's ``>``,
+and ``loaddata`` stops at the first character outside plain ASCII, such as the ``°``
+in "Temperature (°C)".
 
 The exclusions matter. ``contenttypes`` and ``auth.permission`` are rebuilt by
 ``migrate`` and clash on import if they are in the file; ``sessions``,
